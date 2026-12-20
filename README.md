@@ -10,7 +10,7 @@ This is our own code. It does not copy mailcheap's AGPL-licensed source, so we a
 ```bash
 npm install
 npm start            # landing page at http://localhost:3000, app at /app
-npm test             # 28 tests, including end-to-end sends to the local outbox and test payments
+npm test             # 29 tests, including end-to-end sends to the local outbox and test payments
 ```
 
 With the default settings, real sending is off: every email, test sends and sign-up confirmations included, is written as an

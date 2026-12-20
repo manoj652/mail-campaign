@@ -26,6 +26,7 @@ export async function smtpProvider(cfg) {
       const info = await t.sendMail({ envelope: { from, to }, raw });
       return { id: info.messageId };
     },
+    close: () => t.close(),
   };
 }
 
