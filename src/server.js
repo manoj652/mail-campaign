@@ -17,19 +17,20 @@ import { handleSes, handleGeneric } from './webhooks.js';
 import { checkDomain } from './domain.js';
 import { PLANS, paidPlans, priceOf, allowance } from './plans.js';
 import { createBilling, gstLines, INDIAN_STATES, GSTIN_RE } from './billing.js';
+import { renderPage } from './pages.js';
 import { submitApplication, listForAdmin, detailForAdmin, adminAction } from './review.js';
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const SESSION_DAYS = 14;
 const fail = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 
 function page(title, inner) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:12vh auto;padding:0 20px;color:#1c1917;line-height:1.5}
-input,button{font:inherit;padding:10px 12px;border-radius:6px;border:1px solid #d6d3d1;width:100%;box-sizing:border-box;margin:6px 0}
-button{background:#1c1917;color:#fff;border:0;cursor:pointer}.muted{color:#78716c;font-size:14px}</style></head><body>${inner}</body></html>`;
+<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:12vh auto;padding:0 20px;color:#0f1f1b;line-height:1.5}
+input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #8a9a95;width:100%;box-sizing:border-box;margin:6px 0}
+button{background:#00463c;color:#fff;border:0;border-radius:999px;font-weight:600;cursor:pointer}.muted{color:#4d615b;font-size:14px}</style></head><body>${inner}</body></html>`;
 }
 
 export async function createApp({ config = defaultConfig, db = openDb(config.dbPath), provider, fetchImpl = fetch, aiClient } = {}) {
@@ -417,12 +418,13 @@ export async function createApp({ config = defaultConfig, db = openDb(config.dbP
       const PAGES = { '/': 'index.html', '/app': 'app.html', '/terms': 'terms.html', '/privacy': 'privacy.html', '/acceptable-use': 'acceptable-use.html', '/about': 'about.html', '/contact': 'contact.html', '/pricing': 'pricing.html', '/refunds': 'refunds.html' };
       const file = PAGES[url.pathname] || url.pathname.slice(1);
       if (!/^[\w.-]+$/.test(file)) throw fail(404, 'Not found.');
-      const body = await readFile(join(PUBLIC_DIR, file)).catch(() => null);
+      let body = await readFile(join(PUBLIC_DIR, file)).catch(() => null);
       if (!body) throw fail(404, 'Not found.');
+      if (extname(file) === '.html') body = renderPage(body.toString('utf8'), config);
       // The app page loads Razorpay Checkout; nothing else loads outside scripts.
       const rzp = file === 'app.html' ? ' https://checkout.razorpay.com' : '';
       const csp = `default-src 'self'; script-src 'self'${rzp}; img-src 'self' data:${rzp ? ' https://*.razorpay.com' : ''}; frame-src 'self' data:${rzp ? ' https://api.razorpay.com https://checkout.razorpay.com' : ''}; connect-src 'self'${rzp ? ' https://*.razorpay.com' : ''}; style-src 'self' 'unsafe-inline'`;
-      res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Content-Security-Policy': csp });
+      res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Content-Security-Policy': csp, ...(extname(file) === '.woff2' ? { 'Cache-Control': 'public, max-age=31536000' } : {}) });
       res.end(body);
     } catch (e) {
       const status = e.status || 500;

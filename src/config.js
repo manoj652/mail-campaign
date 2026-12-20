@@ -46,7 +46,7 @@ export const config = {
   tickMs: num(env.TICK_MS, 2000),
   // Free allowance before a plan is bought (only usable once the sender is approved).
   defaultMonthlyQuota: num(env.TRIAL_QUOTA ?? env.MONTHLY_QUOTA, 1000),
-  appName: env.APP_NAME || 'Mail Campaigns',
+  appName: env.APP_NAME || 'Dakbox',
 
   // People who can review senders. Comma-separated emails.
   adminEmails: String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),

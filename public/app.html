@@ -1,21 +1,20 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mail Campaigns</title>
+{{head}}
 <link rel="stylesheet" href="style.css">
+<title>{{appName}}</title>
 </head>
 <body>
 <div id="auth" hidden>
   <div class="card narrow">
-    <h1>Mail Campaigns</h1>
+    <h1><a class="logo" href="/">{{logo}}{{appName}}</a></h1>
     <p class="muted">Email campaigns priced per email sent. Only for people who asked to hear from you.</p>
     <form id="authForm">
       <label id="wsRow" hidden>Business name<input name="workspace" placeholder="Asha's Bakery"></label>
       <label>Email<input name="email" type="email" required autocomplete="email"></label>
       <label>Password<input name="password" type="password" required minlength="10" autocomplete="current-password"></label>
-      <button id="authBtn">Sign in</button>
+      <button id="authBtn" class="accent">Sign in</button>
       <p class="err" id="authErr"></p>
     </form>
     <p class="muted"><a href="#" id="authToggle">New here? Create an account</a></p>
@@ -24,11 +23,11 @@
 
 <div id="app" hidden>
   <header>
-    <a href="/" class="brand"><strong>Mail Campaigns</strong></a>
+    <a href="/" class="logo">{{logo}}{{appName}}</a>
     <nav>
       <a href="#home">Overview</a><a href="#contacts">Contacts</a><a href="#campaigns">Campaigns</a><a href="#billing">Billing</a><a href="#settings">Settings</a><a href="#admin" id="adminLink" hidden>Review senders</a>
     </nav>
-    <span class="muted" id="who"></span><button class="ghost" id="logout">Sign out</button>
+    <span id="who"></span><button class="ghost" id="logout">Sign out</button>
   </header>
   <div id="banner" class="banner" hidden></div>
   <main>

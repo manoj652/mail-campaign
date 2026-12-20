@@ -1,9 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Refund and cancellation policy</title><link rel="stylesheet" href="style.css"></head>
-<body class="landing"><header><a href="/" class="brand"><strong data-app-name>Mail Campaigns</strong></a><nav><a href="/pricing">Pricing</a><a href="/about">About</a><a href="/contact">Contact</a></nav><a href="/app">Sign in</a><a class="btn" href="/app?signup">Start free</a></header>
-<main class="legal"><p class="draft">Draft. Replace the bracketed parts with your company details before you submit the site to Razorpay.</p>
+<html lang="en">
+<head>
+{{head}}
+<link rel="stylesheet" href="site.css">
+<title>Refund and cancellation policy · {{appName}}</title>
+</head>
+<body>
+{{header}}
+<main class="band"><div class="doc">
+<p class="draft">Draft. Replace the bracketed parts with your company details before you submit the site to Razorpay.</p>
 <h1>Refund and cancellation policy</h1>
-
 <p>Plans are prepaid for 30 days and never renew by themselves, so there is nothing to cancel. If you stop using the service, your plan simply runs out.</p>
 <h2>When we refund</h2>
 <ul>
@@ -17,10 +23,8 @@
 <li>Accounts suspended for breaking the <a href="/acceptable-use">acceptable use policy</a>, for example by emailing bought or scraped lists.</li>
 </ul>
 <h2>How to ask, and how long it takes</h2>
-<p>Email [support@yourdomain] from your account's address with the invoice number. We reply within 2 working days. Approved refunds go back to the original payment method (UPI, card or bank account) within 5 to 7 working days. Customers outside India are refunded by our payment partner under its own process.</p>
-</main>
-<footer class="wrap muted">
-  <span data-app-name>Mail Campaigns</span> · <a href="/about">About</a> · <a href="/pricing">Pricing</a> · <a href="/contact">Contact</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds</a> · <a href="/acceptable-use">Acceptable use</a>
-</footer>
-
-</body></html>
+<p>Email <span class="blank">[support@yourdomain]</span> from your account's address with the invoice number. We reply within 2 working days. Approved refunds go back to the original payment method (UPI, card or bank account) within 5 to 7 working days. Customers outside India are refunded by our payment partner under its own process.</p>
+</div></main>
+{{footer}}
+</body>
+</html>

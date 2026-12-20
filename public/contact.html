@@ -1,21 +1,25 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contact us</title><link rel="stylesheet" href="style.css"></head>
-<body class="landing"><header><a href="/" class="brand"><strong data-app-name>Mail Campaigns</strong></a><nav><a href="/pricing">Pricing</a><a href="/about">About</a><a href="/contact">Contact</a></nav><a href="/app">Sign in</a><a class="btn" href="/app?signup">Start free</a></header>
-<main class="legal"><p class="draft">Draft. Replace the bracketed parts with your company details before you submit the site to Razorpay.</p>
+<html lang="en">
+<head>
+{{head}}
+<link rel="stylesheet" href="site.css">
+<title>Contact us · {{appName}}</title>
+</head>
+<body>
+{{header}}
+<main class="band"><div class="doc">
+<p class="draft">Draft. Replace the bracketed parts with your company details before you submit the site to Razorpay.</p>
 <h1>Contact us</h1>
-
 <p>We answer within one working day, Monday to Friday, 10 am to 6 pm IST.</p>
 <ul>
-<li><b>Support and billing:</b> [support@yourdomain]</li>
-<li><b>Report abuse or spam:</b> [abuse@yourdomain]</li>
-<li><b>Privacy and grievance officer:</b> [name], [privacy@yourdomain]</li>
-<li><b>Phone:</b> [+91 business phone]</li>
-<li><b>Registered address:</b> [legal business name], [full address with PIN code], India</li>
+<li><b>Support and billing:</b> <span class="blank">[support@yourdomain]</span></li>
+<li><b>Report abuse or spam:</b> <span class="blank">[abuse@yourdomain]</span></li>
+<li><b>Privacy and grievance officer:</b> <span class="blank">[name]</span>, <span class="blank">[privacy@yourdomain]</span></li>
+<li><b>Phone:</b> <span class="blank">[+91 business phone]</span></li>
+<li><b>Registered address:</b> <span class="blank">[legal business name]</span>, <span class="blank">[full address with PIN code]</span>, India</li>
 </ul>
-<p>GSTIN: [GSTIN, once registered]</p>
-</main>
-<footer class="wrap muted">
-  <span data-app-name>Mail Campaigns</span> · <a href="/about">About</a> · <a href="/pricing">Pricing</a> · <a href="/contact">Contact</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds</a> · <a href="/acceptable-use">Acceptable use</a>
-</footer>
-
-</body></html>
+<p>GSTIN: <span class="blank">[GSTIN, once registered]</span></p>
+</div></main>
+{{footer}}
+</body>
+</html>

@@ -1,9 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acceptable use policy</title><link rel="stylesheet" href="style.css"></head>
-<body class="landing"><header><a href="/" class="brand"><strong>Mail Campaigns</strong></a><nav></nav><a href="/app">Sign in</a></header>
-<main class="legal"><p class="draft">Draft for review by a lawyer before launch. Replace the bracketed parts with your company's details.</p>
+<html lang="en">
+<head>
+{{head}}
+<link rel="stylesheet" href="site.css">
+<title>Acceptable use policy · {{appName}}</title>
+</head>
+<body>
+{{header}}
+<main class="band"><div class="doc">
+<p class="draft">Draft for review by a lawyer before launch. Replace the bracketed parts with your company's details.</p>
 <h1>Acceptable use policy</h1>
-
 <p>Our service is for email to people who asked to hear from you. These rules protect the people you email and every other sender who shares our sending reputation.</p>
 <h2>You may only email people who agreed</h2>
 <ul>
@@ -31,7 +37,8 @@
 <li>Sending pauses automatically when bounces pass 2.5% or spam complaints pass 0.08% of a campaign, and the account is suspended at 5% bounces or 0.3% complaints.</li>
 <li>We may suspend an account that breaks this policy without notice. Plans paid for an account suspended for abuse are not refunded.</li>
 </ul>
-<p>Report abuse to [abuse@yourdomain].</p>
-</main><footer class="wrap muted">
-  <span data-app-name>Mail Campaigns</span> · <a href="/about">About</a> · <a href="/pricing">Pricing</a> · <a href="/contact">Contact</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds</a> · <a href="/acceptable-use">Acceptable use</a>
-</footer></body></html>
+<p>Report abuse to <span class="blank">[abuse@yourdomain]</span>.</p>
+</div></main>
+{{footer}}
+</body>
+</html>

@@ -1,66 +1,109 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mail Campaigns: email campaigns priced per email, in rupees</title>
+{{head}}
+<link rel="stylesheet" href="site.css">
+<title>{{appName}}: email campaigns priced per email, in rupees or dollars</title>
 <meta name="description" content="Send newsletters and offers to your subscribers. Pay per email sent, not per contact. AI writing in Indian languages, UPI payments and GST invoices.">
-<link rel="stylesheet" href="style.css">
 </head>
-<body class="landing">
-<header>
-  <a href="/" class="brand"><strong data-app-name>Mail Campaigns</strong></a>
-  <nav><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">Questions</a></nav>
-  <a href="/app">Sign in</a><a class="btn" href="/app?signup">Start free</a>
-</header>
+<body>
+{{header}}
+<main>
+  <section class="hero band"><div class="in">
+    <div>
+      <h1>Email your customers for a fraction of the usual price</h1>
+      <p class="lead">Newsletters and offers for shops, brands, clinics, coaches and schools. You pay for emails sent, not for contacts kept, in rupees with a GST invoice or in dollars.</p>
+      <div class="cta"><a class="btn" href="/app?signup">Start with 1,000 free emails</a><a class="btn ghost" href="#pricing">See pricing</a></div>
+      <ul class="ticks"><li>UPI, card or netbanking</li><li>AI writing in Indian languages</li><li>No auto-renewal</li></ul>
+    </div>
+    <figure class="mock">
+      <div class="bar"><i></i><i></i><i></i><span>Campaigns · Diwali boxes</span></div>
+      <div class="body">
+        <div class="mail">
+          <div class="sub">Diwali boxes are back</div>
+          <div class="from">From Asha's Bakery · to Meera</div>
+          <div class="img">Festive box · ₹899</div>
+          Hi Meera, our kaju katli and saffron cookie boxes are ready for pre-order this week.
+          <div><span class="cta2">Order a box</span></div>
+          <div class="foot">12 MG Road, Bengaluru · Unsubscribe in one click</div>
+        </div>
+        <div class="stats">
+          <div class="k"><b>4,820</b><small>sent today, in waves</small></div>
+          <div class="k"><b>38%</b><small>opened</small></div>
+          <div class="k"><b>0.4%</b><small>bounced, under the 2.5% brake</small></div>
+          <div class="waves k">
+            <div class="wave"><span>First 1,000</span><div><i style="width:100%"></i></div></div>
+            <div class="wave"><span>Next 30%</span><div><i style="width:100%"></i></div></div>
+            <div class="wave"><span>The rest</span><div><i style="width:55%"></i></div></div>
+          </div>
+        </div>
+      </div>
+      <figcaption>Sample campaign, for illustration.</figcaption>
+    </figure>
+  </div></section>
 
-<section class="hero">
-  <h1>Email your customers.<br>Pay only for what you send.</h1>
-  <p class="lead">Newsletters and offers for Indian businesses, priced per email instead of per contact. Write in English, Hindi, Tamil and more with AI, and pay in rupees by UPI.</p>
-  <p><a class="btn big" href="/app?signup">Start with 1,000 free emails</a> <a class="btn ghost big" href="#pricing">See pricing</a></p>
-  <p class="muted">No card needed to start. Every new sender is checked before their first send.</p>
-</section>
+  <div class="strip band"><div class="in">
+    <div><b>{{starterRate}}</b><span>per 1,000 emails on Starter, before GST</span></div>
+    <div><b>1,000</b><span>free emails to try it, once approved</span></div>
+    <div><b>30 days</b><span>per plan, prepaid, never renewed by itself</span></div>
+    <div><b>1 click</b><span>unsubscribe, as Gmail and Yahoo require</span></div>
+  </div></div>
 
-<section id="features" class="wrap">
-  <h2>What you get</h2>
-  <div class="features">
-    <div><h3>Per-email pricing</h3><p>A list of 10,000 people emailed twice a month is 20,000 emails: ₹999 plus GST. A big list you email rarely costs little.</p></div>
-    <div><h3>AI writing in your language</h3><p>Describe the offer in a line and get a ready email, with subject lines to test, in English, Hindi, Hinglish, Tamil, Telugu, Bengali, Marathi and more.</p></div>
-    <div><h3>Rupees, UPI and GST invoices</h3><p>Pay by UPI, card or netbanking. Add your GSTIN and claim input credit on every invoice.</p></div>
-    <div><h3>Consent records built in</h3><p>Every contact keeps where and when they agreed to hear from you, and every opt-out is logged, as India's data protection law (DPDP Act) and GDPR expect.</p></div>
-    <div><h3>Mail that reaches the inbox</h3><p>One-click unsubscribe, domain checks for SPF, DKIM and DMARC, new contacts sent in waves, and automatic pauses when bounces rise.</p></div>
-    <div><h3>Sign-up forms</h3><p>Share a link and grow your list with double opt-in, so only real, willing subscribers join.</p></div>
-  </div>
-</section>
+  <section class="band" id="features"><div class="in">
+    <h2>Everything a small business needs to email well</h2>
+    <p class="muted">Built for lists people signed up to, with the checks that keep your emails out of spam folders.</p>
+    <div class="grid3">
+      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><text x="18" y="24" text-anchor="middle" font-size="17" font-weight="600" fill="#e6f5c8">₹</text></svg><h3>Per-email pricing</h3><p>A list of 10,000 people emailed twice a month is 20,000 emails: {{starterPrice}} plus GST. A big list you email rarely costs little.</p></div>
+      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><path d="M10 25l3-8 9-9 4 4-9 9z" fill="#e6f5c8"/><circle cx="26" cy="26" r="3" fill="#ff6f59"/></svg><h3>AI writing in your language</h3><p>Describe the offer and get a draft in English, Hindi, Hinglish or other Indian languages, with two subject lines to choose from. You edit and approve every word.</p></div>
+      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><path d="M11 18l5 5 9-10" stroke="#e6f5c8" stroke-width="3" fill="none"/></svg><h3>Consent on record</h3><p>Every contact keeps where and when they agreed. Typos, throwaway addresses and past unsubscribes are removed on import.</p></div>
+      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><rect x="9" y="20" width="4" height="7" fill="#e6f5c8"/><rect x="16" y="15" width="4" height="12" fill="#e6f5c8"/><rect x="23" y="10" width="4" height="17" fill="#ff6f59"/></svg><h3>Sends in safe waves</h3><p>New lists go out in waves: the first 1,000, then 30%, then the rest. Sending pauses by itself if bounces or spam complaints rise.</p></div>
+      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><circle cx="18" cy="18" r="8" stroke="#e6f5c8" stroke-width="3" fill="none"/><circle cx="18" cy="18" r="3" fill="#ff6f59"/></svg><h3>Opens, clicks and unsubscribes</h3><p>See who opened and clicked each campaign. One-click unsubscribe and your postal address are added to every email.</p></div>
+      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><rect x="8" y="11" width="20" height="14" rx="3" fill="#e6f5c8"/><rect x="8" y="15" width="20" height="3" fill="#00463c"/></svg><h3>UPI and GST invoices</h3><p>Pay by UPI, card or netbanking and get a GST tax invoice with your GSTIN. Customers abroad pay by card in dollars.</p></div>
+    </div>
+  </div></section>
 
-<section id="pricing" class="wrap">
-  <h2>Pricing</h2>
-  <p class="muted">Prepaid for 30 days. No auto-renewal and no contract. <span id="curToggle"><button class="chip on" data-cur="INR">₹ India</button><button class="chip" data-cur="USD">$ Outside India</button></span></p>
-  <div class="plans" id="plans"><p class="muted">Loading prices…</p></div>
-  <p class="muted" id="priceNote"></p>
-</section>
+  <section class="band tint"><div class="in">
+    <h2>From sign-up to first campaign in five steps</h2>
+    <ol class="steps">
+      <li><b>1. Sign up</b>Create your account with your business email.</li>
+      <li><b>2. Apply</b>Tell us your website and how people joined your list. We usually review within a working day.</li>
+      <li><b>3. Import</b>Upload a CSV or share a sign-up form with double opt-in.</li>
+      <li><b>4. Write</b>Use the editor or ask the AI for a draft, then send yourself a test.</li>
+      <li><b>5. Send</b>Your campaign goes out in waves, and you watch the results.</li>
+    </ol>
+  </div></section>
 
-<section class="wrap">
-  <h2>Who this is for, and who it isn't</h2>
-  <div class="grid2">
-    <div class="card"><h3>Good fit</h3><ul><li>Shops, D2C brands, clinics, coaches, schools and agencies emailing their own customers</li><li>Newsletters people signed up for</li><li>Teams that want simple campaigns without a monthly per-contact bill</li></ul></div>
-    <div class="card"><h3>Not allowed</h3><ul><li>Bought, rented or scraped lists</li><li>Cold outreach to people who never signed up</li><li>Anything in the <a href="/acceptable-use">acceptable use policy</a></li></ul><p class="muted">This is how we keep delivery good for every sender.</p></div>
-  </div>
-</section>
+  <section class="band" id="pricing"><div class="in">
+    <div class="between"><div><h2>Pricing</h2><p class="muted">Prepaid for 30 days. No contract, no auto-renewal.</p></div>{{currency}}</div>
+    {{plans}}
+  </div></section>
 
-<section id="faq" class="wrap">
-  <h2>Questions</h2>
-  <details><summary>Do I need my own domain?</summary><p>Yes. Gmail and Yahoo reject bulk mail sent from free addresses like @gmail.com. We show you the three DNS records to add, and check them for you.</p></details>
-  <details><summary>Why do you review new accounts?</summary><p>All senders share the same sending reputation. A short check before your first send keeps spammers out, so your emails keep reaching inboxes. Most reviews take less than a working day.</p></details>
-  <details><summary>Can I bring my existing list?</summary><p>Yes, as a CSV file, if the people on it agreed to hear from you. You tell us where they signed up, and we remove typos, throwaway addresses and anyone who unsubscribed before.</p></details>
-  <details><summary>What happens if I run out of emails?</summary><p>Sending stops until you buy a bigger plan or the next 30 days. We never charge you automatically.</p></details>
-  <details><summary>Does the AI make things up?</summary><p>It is told to use only the facts you give it, but you should always read the draft before sending. Nothing is sent without your click.</p></details>
-  <details><summary>Where is my data kept?</summary><p>See the <a href="/privacy">privacy policy</a>. You can delete any contact, and they stay on your do-not-email list.</p></details>
-</section>
+  <section class="band tint"><div class="in">
+    <h2>Who it's for, and who it isn't</h2>
+    <div class="fit">
+      <div><h3>Good fit</h3><ul><li>Shops, D2C brands, clinics, coaches, schools and agencies emailing their own customers</li><li>Newsletters people signed up for</li><li>Teams that want simple campaigns without a monthly per-contact bill</li></ul></div>
+      <div class="no"><h3>Not allowed</h3><ul><li>Bought, rented or scraped lists</li><li>Cold outreach to people who never signed up</li><li>Anything in the <a href="/acceptable-use">acceptable use policy</a></li></ul><p class="muted">We review every new account before its first send. This keeps delivery good for every sender.</p></div>
+    </div>
+  </div></section>
 
-<footer class="wrap muted">
-  <span data-app-name>Mail Campaigns</span> · <a href="/about">About</a> · <a href="/pricing">Pricing</a> · <a href="/contact">Contact</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds</a> · <a href="/acceptable-use">Acceptable use</a>
-</footer>
+  <section class="band" id="faq"><div class="in faq">
+    <h2>Questions</h2>
+    <details><summary>Do I need my own domain?</summary><p>Yes. Gmail and Yahoo reject bulk mail sent from free addresses like @gmail.com. We show you the three DNS records to add, and check them for you.</p></details>
+    <details><summary>Why do you review new accounts?</summary><p>All senders share the same sending reputation. A short check before your first send keeps spammers out, so your emails keep reaching inboxes. Most reviews take less than a working day.</p></details>
+    <details><summary>Can I bring my existing list?</summary><p>Yes, as a CSV file, if the people on it agreed to hear from you. You tell us where they signed up, and we remove typos, throwaway addresses and anyone who unsubscribed before.</p></details>
+    <details><summary>What happens if I run out of emails?</summary><p>Sending stops until you buy a bigger plan or the next 30 days. We never charge you automatically.</p></details>
+    <details><summary>Can I get a refund?</summary><p>Yes, in full within 7 days if you sent fewer than 1,000 emails from the plan, and always for a double charge. See the <a href="/refunds">refund policy</a>.</p></details>
+    <details><summary>Does the AI make things up?</summary><p>It is told to use only the facts you give it, but you should always read the draft before sending. Nothing is sent without your click.</p></details>
+    <details><summary>Where is my data kept?</summary><p>See the <a href="/privacy">privacy policy</a>. You can delete any contact, and they stay on your do-not-email list.</p></details>
+  </div></section>
+
+  <section class="final band"><div class="in">
+    <h2>Send your first campaign this week</h2>
+    <p>1,000 free emails once your account is approved. No card needed to start.</p>
+    <a class="btn" href="/app?signup">Start free</a>
+  </div></section>
+</main>
+{{footer}}
 <script src="landing.js"></script>
 </body>
 </html>
