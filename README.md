@@ -1,4 +1,4 @@
-# Mail Campaigns: version 2
+# Dakbox: email campaigns priced per email
 
 Email campaigns for small businesses, priced per email sent (the mailcheap.ai model), built to run from India.
 Only for people who asked to hear from the sender: every contact carries a record of where their consent came from.
@@ -10,7 +10,7 @@ This is our own code. It does not copy mailcheap's AGPL-licensed source, so we a
 ```bash
 npm install
 npm start            # landing page at http://localhost:3000, app at /app
-npm test             # 28 tests, including end-to-end sends to the local outbox and test payments
+npm test             # 29 tests, including end-to-end sends to the local outbox and test payments
 ```
 
 With the default settings, real sending is off: every email, test sends and sign-up confirmations included, is written as an
@@ -37,7 +37,7 @@ Without `ANTHROPIC_API_KEY`, "Write with AI" fills a plain template, so the whol
 | Plans | Trial (1,000 emails), then prepaid 30-day plans: Starter 20k ₹999 / $15, Growth 75k ₹2,499 / $35, Pro 200k ₹4,999 / $69, Scale 500k ₹8,999 / $129. Rupee prices are before 18% GST. No auto-renewal; unused emails do not carry over |
 | Billing | Razorpay for rupee payments (UPI, cards, netbanking), with order creation, checkout signature check and webhook. Dodo Payments as merchant of record for foreign cards, with Standard Webhooks signature and replay check. Payments are only marked paid once, whichever confirmation arrives first. Without keys, a test checkout stands in for both (`PAYMENTS_MOCK`, on outside production) |
 | Invoices | GST tax invoices with CGST + SGST for buyers in your state and IGST otherwise, SAC 998315, buyer GSTIN and place of supply, numbered per financial year (INV/2026-27/0001). Foreign sales get a receipt; Dodo issues the tax invoice |
-| Landing page | Home page with features, live pricing in ₹ or $, who it is for and what is not allowed, FAQ. Draft terms, privacy policy and acceptable use policy for a lawyer to finish |
+| Website | Home page with a sample campaign, features, live pricing in ₹ or $, a plan calculator, who it is for and what is not allowed, FAQ. Pricing, about, contact, terms, privacy, refund and acceptable use pages, with the details still to fill in highlighted. Light and dark. `src/pages.js` adds the shared header, footer, app name (`APP_NAME`) and quoted prices |
 
 Stack: Node 22, built-in `node:sqlite`, two dependencies (`@anthropic-ai/sdk`, `nodemailer`), plain HTML and JavaScript, no build step.
 

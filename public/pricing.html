@@ -1,17 +1,21 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pricing</title><link rel="stylesheet" href="style.css"></head>
-<body class="landing"><header><a href="/" class="brand"><strong data-app-name>Mail Campaigns</strong></a><nav><a href="/pricing">Pricing</a><a href="/about">About</a><a href="/contact">Contact</a></nav><a href="/app">Sign in</a><a class="btn" href="/app?signup">Start free</a></header>
-<main class="legal">
-<h1>Pricing</h1>
-
-<p class="muted">Prepaid for 30 days. No auto-renewal and no contract. You pay for emails sent, not for the number of contacts you keep. <span id="curToggle"><button class="chip on" data-cur="INR">₹ India</button><button class="chip" data-cur="USD">$ Outside India</button></span></p>
-<div class="plans" id="plans"><p class="muted">Loading prices…</p></div>
-<p class="muted" id="priceNote"></p>
-<h2>How it works</h2>
-<ul><li>Every new account gets 1,000 free emails once we approve it.</li><li>When you buy a plan, its emails can be used for 30 days from the payment. Unused emails do not carry over.</li><li>Buying a plan never renews by itself. You buy again when you need more.</li><li>Indian customers get a GST tax invoice for every payment. See the <a href="/refunds">refund policy</a>.</li></ul>
-</main>
-<footer class="wrap muted">
-  <span data-app-name>Mail Campaigns</span> · <a href="/about">About</a> · <a href="/pricing">Pricing</a> · <a href="/contact">Contact</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds</a> · <a href="/acceptable-use">Acceptable use</a>
-</footer>
+<html lang="en">
+<head>
+{{head}}
+<link rel="stylesheet" href="site.css">
+<title>Pricing · {{appName}}</title>
+</head>
+<body>
+{{header}}
+<main class="band"><div class="in">
+  <div class="between"><div><h1>Pricing</h1><p class="muted">Prepaid for 30 days. No auto-renewal and no contract. You pay for emails sent, not for the number of contacts you keep.</p></div>{{currency}}</div>
+  {{plans}}
+  <div class="doc">
+    <h2>How it works</h2>
+    <ul><li>Every new account gets 1,000 free emails once we approve it.</li><li>When you buy a plan, its emails can be used for 30 days from the payment. Unused emails do not carry over.</li><li>Buying a plan never renews by itself. You buy again when you need more.</li><li>Indian customers get a GST tax invoice for every payment. See the <a href="/refunds">refund policy</a>.</li></ul>
+  </div>
+</div></main>
+{{footer}}
 <script src="landing.js"></script>
-</body></html>
+</body>
+</html>

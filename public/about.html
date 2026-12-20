@@ -1,18 +1,22 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>About us</title><link rel="stylesheet" href="style.css"></head>
-<body class="landing"><header><a href="/" class="brand"><strong data-app-name>Mail Campaigns</strong></a><nav><a href="/pricing">Pricing</a><a href="/about">About</a><a href="/contact">Contact</a></nav><a href="/app">Sign in</a><a class="btn" href="/app?signup">Start free</a></header>
-<main class="legal"><p class="draft">Draft. Replace the bracketed parts with your company details before you submit the site to Razorpay.</p>
+<html lang="en">
+<head>
+{{head}}
+<link rel="stylesheet" href="site.css">
+<title>About us · {{appName}}</title>
+</head>
+<body>
+{{header}}
+<main class="band"><div class="doc">
+<p class="draft">Draft. Replace the bracketed parts with your company details before you submit the site to Razorpay.</p>
 <h1>About us</h1>
-
-<p><span data-app-name>Mail Campaigns</span> is an email campaign service for small businesses in India and abroad. Shops, D2C brands, clinics, coaches, schools and newsletters use it to email customers who signed up to hear from them.</p>
+<p>{{appName}} is an email campaign service for small businesses in India and abroad. Shops, D2C brands, clinics, coaches, schools and newsletters use it to email customers who signed up to hear from them.</p>
 <h2>What we offer</h2>
 <ul><li>Contact lists with a record of where each person agreed to hear from you</li><li>An email editor, with optional AI writing in English, Hindi, Hinglish and other Indian languages</li><li>Sending through Amazon Web Services, with tracking of opens, clicks and unsubscribes</li><li>Prepaid plans priced per email sent, paid by UPI, card or netbanking, with GST invoices</li></ul>
 <h2>Who runs it</h2>
-<p>[Legal business name], [type of business, for example sole proprietorship], based in [city], India. [Founder name] started it to give small businesses affordable email without per-contact pricing.</p>
+<p><span class="blank">[Legal business name]</span>, <span class="blank">[type of business, for example sole proprietorship]</span>, based in <span class="blank">[city]</span>, India. <span class="blank">[Founder name]</span> started it to give small businesses affordable email without per-contact pricing.</p>
 <p>Questions? See <a href="/contact">Contact us</a>.</p>
-</main>
-<footer class="wrap muted">
-  <span data-app-name>Mail Campaigns</span> · <a href="/about">About</a> · <a href="/pricing">Pricing</a> · <a href="/contact">Contact</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds</a> · <a href="/acceptable-use">Acceptable use</a>
-</footer>
-
-</body></html>
+</div></main>
+{{footer}}
+</body>
+</html>

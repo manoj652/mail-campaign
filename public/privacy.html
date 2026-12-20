@@ -1,24 +1,31 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy policy</title><link rel="stylesheet" href="style.css"></head>
-<body class="landing"><header><a href="/" class="brand"><strong>Mail Campaigns</strong></a><nav></nav><a href="/app">Sign in</a></header>
-<main class="legal"><p class="draft">Draft for review by a lawyer before launch. Replace the bracketed parts with your company's details.</p>
+<html lang="en">
+<head>
+{{head}}
+<link rel="stylesheet" href="site.css">
+<title>Privacy policy · {{appName}}</title>
+</head>
+<body>
+{{header}}
+<main class="band"><div class="doc">
+<p class="draft">Draft for review by a lawyer before launch. Replace the bracketed parts with your company's details.</p>
 <h1>Privacy policy</h1>
-
-<p>[Company name] ("we") runs this email service. This policy covers two groups: our customers, and the people our customers email.</p>
+<p><span class="blank">[Company name]</span> ("we") runs this email service. This policy covers two groups: our customers, and the people our customers email.</p>
 <h2>Our customers</h2>
 <ul><li>We keep your email address, business details, billing details (including GSTIN), and how you use the service.</li>
 <li>We use them to run your account, review senders, prevent abuse, invoice you and meet tax law.</li>
-<li>Payments are handled by Razorpay (India) and [card payment partner] (outside India). We never see or store your card numbers.</li></ul>
+<li>Payments are handled by Razorpay (India) and <span class="blank">[card payment partner]</span> (outside India). We never see or store your card numbers.</li></ul>
 <h2>People our customers email</h2>
 <ul><li>Our customer decides who they email and is responsible for having their consent. We process these contacts only on their instructions.</li>
 <li>For each contact we keep the email address, name if given, where and when they agreed, and whether they opened or clicked emails or unsubscribed.</li>
 <li>Every email has an unsubscribe link that works in one click. Once you unsubscribe, that sender cannot email you again through us.</li>
-<li>To have your data deleted, use the unsubscribe link and contact the sender, or write to us at [privacy@yourdomain].</li></ul>
+<li>To have your data deleted, use the unsubscribe link and contact the sender, or write to us at <span class="blank">[privacy@yourdomain]</span>.</li></ul>
 <h2>Where data is stored and who we share it with</h2>
-<p>Data is stored in [region, for example AWS Mumbai]. Email is delivered through Amazon Web Services. If AI writing is used, the brief the customer types is sent to Anthropic to draft the email; contact lists are not sent. We do not sell personal data.</p>
+<p>Data is stored in <span class="blank">[region, for example AWS Mumbai]</span>. Email is delivered through Amazon Web Services. If AI writing is used, the brief the customer types is sent to Anthropic to draft the email; contact lists are not sent. We do not sell personal data.</p>
 <h2>Your rights</h2>
-<p>Under India's Digital Personal Data Protection Act 2023 and laws such as the GDPR, you can ask to see, correct or delete your data and withdraw consent. Our grievance officer is [name, email]. We answer within [30] days.</p>
-<h2>How long we keep data</h2><p>Account data for as long as the account is open and [30] days after. Invoices for 8 years, as Indian tax law requires. The address of anyone who unsubscribed, bounced or complained is kept so they are never emailed again.</p>
-</main><footer class="wrap muted">
-  <span data-app-name>Mail Campaigns</span> · <a href="/about">About</a> · <a href="/pricing">Pricing</a> · <a href="/contact">Contact</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds</a> · <a href="/acceptable-use">Acceptable use</a>
-</footer></body></html>
+<p>Under India's Digital Personal Data Protection Act 2023 and laws such as the GDPR, you can ask to see, correct or delete your data and withdraw consent. Our grievance officer is <span class="blank">[name, email]</span>. We answer within <span class="blank">[30]</span> days.</p>
+<h2>How long we keep data</h2><p>Account data for as long as the account is open and <span class="blank">[30]</span> days after. Invoices for 8 years, as Indian tax law requires. The address of anyone who unsubscribed, bounced or complained is kept so they are never emailed again.</p>
+</div></main>
+{{footer}}
+</body>
+</html>

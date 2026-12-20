@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { setup, readyAccount } from './helpers.js';
 import { gstLines } from '../src/billing.js';
-import { priceOf } from '../src/plans.js';
+import { PLANS, priceOf } from '../src/plans.js';
 
 const application = { website: 'https://ashasbakery.in', business_desc: 'Home bakery in Bengaluru. We email customers about seasonal boxes and new flavours.', list_source: 'Customers tick a box at checkout on our website.', expected_volume: 3000 };
 
@@ -208,14 +208,23 @@ test('Dodo card checkout for buyers outside India, with Standard Webhooks signat
 });
 
 test('landing page, pricing and policy pages are served', async () => {
-  const t = await setup();
+  const t = await setup({ appName: 'Dak & Co' });
   try {
     for (const p of ['/', '/app', '/terms', '/privacy', '/acceptable-use', '/about', '/contact', '/pricing', '/refunds']) {
       const r = await t.call('GET', p);
       assert.equal(r.status, 200, p);
       assert.match(r.headers.get('content-type'), /text\/html/);
+      assert.doesNotMatch(r.data, /\{\{/, `${p} has an unfilled slot`);
+      assert.match(r.data, /<title>[^<]*Dak &amp; Co/, `${p} shows the app name, escaped`);
     }
-    assert.match((await t.call('GET', '/')).data, /landing\.js/);
+    const home = (await t.call('GET', '/')).data;
+    assert.match(home, /landing\.js/);
+    assert.ok(home.includes(`₹${PLANS.starter.inr} plus GST`), 'quoted price comes from the plan list');
+    for (const f of ['inter-latin.woff2', 'inter-latin-ext.woff2', 'inter-tight-latin.woff2', 'inter-tight-latin-ext.woff2']) {
+      const r = await t.call('GET', `/${f}`);
+      assert.equal(r.status, 200, f);
+      assert.equal(r.headers.get('content-type'), 'font/woff2');
+    }
     const plans = await t.call('GET', '/api/plans');
     assert.equal(plans.status, 200, 'pricing is public');
     assert.deepEqual(plans.data.plans.map((p) => p.id), ['trial', 'starter', 'growth', 'pro', 'scale']);
