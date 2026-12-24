@@ -30,15 +30,17 @@ export function checkEmail(raw) {
 }
 
 // Minimal CSV parser with quotes. Returns array of objects keyed by lowercased header.
+// The first line shows which separator the file uses, so a semicolon inside a comma-separated file stays text.
 export function parseCsv(text) {
   const rows = []; let row = [], cell = '', q = false;
-  const s = String(text).replace(/^﻿/, '');
+  const s = String(text).replace(/^\uFEFF/, ''), first = s.slice(0, 5000).split(/[\r\n]/)[0];
+  const sep = [',', ';', '\t'].map((c) => [first.split(c).length, c]).sort((a, b) => b[0] - a[0])[0][1];
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (q) {
       if (c === '"' && s[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c;
     } else if (c === '"') q = true;
-    else if (c === ',' || c === ';' || c === '\t') { row.push(cell); cell = ''; }
+    else if (c === sep) { row.push(cell); cell = ''; }
     else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
     else cell += c;
   }

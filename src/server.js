@@ -1,455 +1,357 @@
-// HTTP server: the app's API, the public tracking, unsubscribe and sign-up pages, and webhooks.
+// HTTP server: the signed-in API, the background jobs, and starting and stopping cleanly.
+// Pages and webhooks that work without signing in are in public.js; accounts and sessions are in auth.js.
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { join, extname, dirname } from 'node:path';
+import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { config as defaultConfig } from './config.js';
-import { openDb, tx } from './db.js';
-import { hashPassword, checkPassword, newToken, sign, verify } from './security.js';
+import { config as defaultConfig, checkConfig } from './config.js';
+import { openDb } from './db.js';
+import { sign } from './security.js';
 import { checkEmail } from './validate.js';
-import { importContacts, signupPending, confirmContact, unsubscribeContact } from './contacts.js';
+import { importContacts, unsubscribeContact, eraseContact } from './contacts.js';
 import { createSender, preflight, audienceQuery } from './sender.js';
-import { lintCampaign, markdownToHtml, renderEmail, renderText, markdownToText, esc } from './content.js';
-import { buildMime } from './mime.js';
+import { lintCampaign, markdownToHtml, renderEmail, plain } from './content.js';
 import { draftCampaign } from './ai.js';
 import { makeProvider } from './providers/index.js';
-import { handleSes, handleGeneric } from './webhooks.js';
-import { checkDomain } from './domain.js';
-import { PLANS, paidPlans, priceOf, allowance } from './plans.js';
-import { createBilling, gstLines, INDIAN_STATES, GSTIN_RE } from './billing.js';
-import { renderPage } from './pages.js';
+import { checkDomain, ownershipRecord } from './domain.js';
+import { PLANS, GST_RATE, paidPlans, priceOf, allowance } from './plans.js';
+import { INDIAN_STATES, GSTIN_RE, invoiceBody } from './invoice.js';
+import { COUNTRIES, isCountry } from './countries.js';
+import { createBilling } from './billing.js';
+import { createNotices } from './notices.js';
+import { createAuth } from './auth.js';
+import { createPublicRoutes } from './public.js';
+import { createLimiter, clientIp } from './ratelimit.js';
 import { submitApplication, listForAdmin, detailForAdmin, adminAction } from './review.js';
+import { baseHeaders, json, refuseOtherSites, sendJson, sendPage, serveFile } from './http.js';
+import { AppError, fail } from './errors.js';
+import { log } from './log.js';
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
-const SESSION_DAYS = 14;
-const fail = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
+const HOUR = 3600_000;
+const cut = (v, max) => String(v ?? '').trim().slice(0, max);
+const tagOf = (v) => cut(v, 60).toLowerCase().replace(/[^a-z0-9_-]/g, '');
 
-function page(title, inner) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:460px;margin:12vh auto;padding:0 20px;color:#0f1f1b;line-height:1.5}
-input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #8a9a95;width:100%;box-sizing:border-box;margin:6px 0}
-button{background:#00463c;color:#fff;border:0;border-radius:999px;font-weight:600;cursor:pointer}.muted{color:#4d615b;font-size:14px}</style></head><body>${inner}</body></html>`;
-}
-
-export async function createApp({ config = defaultConfig, db = openDb(config.dbPath), provider, fetchImpl = fetch, aiClient } = {}) {
+export async function createApp({ config = defaultConfig, db = openDb(config.dbPath), provider, fetchImpl = fetch, aiClient, resolver, sleep } = {}) {
   provider ||= await makeProvider(config);
+  const limiter = createLimiter(), ipOf = (req) => clientIp(req, config.trustProxy);
+  const notices = createNotices({ db, config, provider });
+  const auth = createAuth({ db, config, notices, limiter, ipOf });
+  const billing = createBilling({ db, config, fetchImpl, notices, sleep });
   const sender = createSender({ db, config, provider });
-  const billing = createBilling({ db, config, fetchImpl });
-  const isAdmin = (u) => Boolean(u && config.adminEmails.includes(u.email));
-  const requireAdmin = (u) => { if (!isAdmin(u)) throw fail(403, 'Admins only.'); };
+  let stopping = false;
+  const isReady = () => { try { return !stopping && Boolean(db.prepare('SELECT 1').get()); } catch { return false; } };
+  const publicRoute = createPublicRoutes({ db, config, provider, billing, auth, limiter, ipOf, fetchImpl, isReady });
 
-  // Account notices (not marketing): review results and new applications.
-  async function notify(to, subject, bodyMd) {
-    if (!to) return;
-    const ws0 = { name: config.appName, from_name: config.appName, postal_address: config.seller.address };
-    const html = renderEmail({ bodyHtml: markdownToHtml(bodyMd), preheader: subject, workspace: ws0, unsubscribeUrl: `${config.baseUrl}/app` })
-      .replace(/You are receiving this[\s\S]*?<br>/, 'Account notice.<br>');
-    const from = process.env.NOTICE_FROM || `notices@${new URL(config.baseUrl).hostname}`;
-    const { raw } = buildMime({ fromName: config.appName, fromEmail: from, to, subject, html, text: markdownToText(bodyMd) });
-    try { await provider.send({ raw, from, to, tags: { kind: 'notice' } }); } catch (e) { console.error('notice failed', e.message); }
-  }
-  const loginAttempts = new Map();
-
-  const readBody = (req, limit = 5_000_000) => new Promise((resolve, reject) => {
-    let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > limit) { reject(fail(413, 'Upload too large (5 MB max).')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
-  });
-  const json = async (req) => { const t = await readBody(req); try { return t ? JSON.parse(t) : {}; } catch { throw fail(400, 'Bad JSON.'); } };
-  const form = async (req) => Object.fromEntries(new URLSearchParams(await readBody(req, 20_000)));
-  const ipOf = (req) => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
-  const cookie = (req, name) => (req.headers.cookie || '').split(';').map((s) => s.trim().split('=')).find(([k]) => k === name)?.[1];
-  const secure = config.baseUrl.startsWith('https:');
-
-  function currentUser(req) {
-    const t = cookie(req, 'sid');
-    if (!t) return null;
-    const s = db.prepare('SELECT s.user_id, s.expires_at, u.email, u.workspace_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?').get(t);
-    if (!s || s.expires_at < Date.now()) return null;
-    return s;
-  }
-  function startSession(res, userId) {
-    const t = newToken();
-    db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?,?,?)').run(t, userId, Date.now() + SESSION_DAYS * 864e5);
-    res.setHeader('Set-Cookie', `sid=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}`);
-  }
-  function throttleLogin(ip) {
-    const now = Date.now(), list = (loginAttempts.get(ip) || []).filter((t) => now - t < 15 * 60_000);
-    list.push(now); loginAttempts.set(ip, list);
-    if (list.length > 20) throw fail(429, 'Too many attempts. Try again in 15 minutes.');
-  }
   const ws = (id) => db.prepare('SELECT * FROM workspaces WHERE id=?').get(id);
+  const own = ({ reviewed_by, plan_payment_id, ...w }) => w; // what a sender may see of their own account: not which admin reviewed it
   const campaignOf = (u, id) => { const c = db.prepare('SELECT * FROM campaigns WHERE id=? AND workspace_id=?').get(id, u.workspace_id); if (!c) throw fail(404, 'Campaign not found.'); return c; };
+  const paidOf = (u, id) => { const p = db.prepare("SELECT * FROM payments WHERE id=? AND workspace_id=? AND status='paid'").get(id, u.workspace_id); if (!p) throw fail(404, 'Invoice not found.'); return p; };
 
-  function campaignStats(id) {
-    const r = db.prepare(`SELECT COUNT(*) total, SUM(status='queued') queued, SUM(status='sent') sent, SUM(status='failed') failed, SUM(status='skipped') skipped,
+  function statsFor(where, arg) {
+    const pct = (n, of) => (of ? Math.round((1000 * n) / of) / 10 : 0);
+    const rows = db.prepare(`SELECT campaign_id, COUNT(*) total, SUM(status IN ('queued','sending')) queued, SUM(status='sent') sent, SUM(status='failed') failed, SUM(status='skipped') skipped,
       SUM(opened_at IS NOT NULL) opened, SUM(clicked_at IS NOT NULL) clicked, SUM(bounced_at IS NOT NULL) bounced,
-      SUM(complained_at IS NOT NULL) complained, SUM(unsubscribed_at IS NOT NULL) unsubscribed FROM messages WHERE campaign_id=?`).get(id);
-    for (const k in r) r[k] = r[k] || 0;
-    const pct = (n) => (r.sent ? Math.round((1000 * n) / r.sent) / 10 : 0);
-    return { ...r, openRate: pct(r.opened), clickRate: pct(r.clicked), bounceRate: pct(r.bounced), complaintRate: pct(r.complained), unsubscribeRate: pct(r.unsubscribed) };
+      SUM(complained_at IS NOT NULL) complained, SUM(unsubscribed_at IS NOT NULL) unsubscribed FROM messages WHERE ${where} GROUP BY campaign_id`).all(arg);
+    const all = new Map(rows.map(({ campaign_id, ...r }) => [campaign_id, r]));
+    return (id) => {
+      const r = all.get(id) || { total: 0, queued: 0, sent: 0, failed: 0, skipped: 0, opened: 0, clicked: 0, bounced: 0, complained: 0, unsubscribed: 0 };
+      return { ...r, openRate: pct(r.opened, r.sent), clickRate: pct(r.clicked, r.sent), bounceRate: pct(r.bounced, r.sent), complaintRate: pct(r.complained, r.sent), unsubscribeRate: pct(r.unsubscribed, r.sent) };
+    };
   }
+  const campaignFields = (b, c) => [cut(b.name ?? c.name, 120) || 'Untitled campaign', cut(b.subject ?? c.subject, 300), cut(b.preheader ?? c.preheader, 300), String(b.body_md ?? c.body_md).slice(0, 200_000), tagOf(b.tag ?? c.tag), b.ai_model ? cut(b.ai_model, 80) : c.ai_model];
 
-  async function sendConfirmation(w, contact) {
-    const link = `${config.baseUrl}/confirm/${sign(config.secret, 'confirm', { c: contact.contactId })}`;
-    const unsub = `${config.baseUrl}/u/${sign(config.secret, 'u', { w: w.id, c: contact.contactId, m: null })}`;
-    const body = `# Please confirm\n\nYou (or someone using your address) asked to get emails from ${w.from_name || w.name}.\n\n[button: Yes, subscribe me](${link})\n\nIf this wasn't you, ignore this email and you won't hear from us again.`;
-    const html = renderEmail({ bodyHtml: markdownToHtml(body), preheader: 'One click to confirm', workspace: w, unsubscribeUrl: unsub });
-    const { raw } = buildMime({ fromName: w.from_name, fromEmail: w.from_email, to: contact.email, subject: `Confirm your subscription to ${w.from_name || w.name}`, html, text: renderText({ bodyText: markdownToText(body), workspace: w, unsubscribeUrl: unsub }), unsubscribeUrl: unsub });
-    return provider.send({ raw, from: w.from_email, to: contact.email, tags: { workspace: w.id, kind: 'confirm' } });
-  }
-
-  function invoiceHtml(pay) {
-    const money = (n) => `${pay.currency === 'INR' ? '₹' : '$'}${(n / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-    const plan = PLANS[pay.plan];
-    const isTax = pay.currency === 'INR';
-    const rows = [[`${config.appName} ${plan.name} plan: ${plan.emails.toLocaleString('en-IN')} emails, 30 days (SAC 998315)`, pay.amount], ...gstLines(pay, config.seller.state)];
-    return page(`${isTax ? 'Tax invoice' : 'Receipt'} ${pay.invoice_no}`, `<h2>${isTax ? 'Tax invoice' : 'Receipt'}</h2>
-      <p><b>${esc(config.seller.name)}</b><br>${esc(config.seller.address)}${config.seller.gstin ? `<br>GSTIN ${esc(config.seller.gstin)}` : ''}</p>
-      <p>Invoice ${esc(pay.invoice_no)}<br>Date ${esc(String(pay.paid_at).slice(0, 10))}</p>
-      <p>Billed to <b>${esc(pay.buyer_name)}</b>${pay.buyer_gstin ? `<br>GSTIN ${esc(pay.buyer_gstin)}` : ''}${pay.buyer_state ? `<br>Place of supply: ${esc(INDIAN_STATES[pay.buyer_state] || pay.buyer_state)}` : ''}</p>
-      <table style="width:100%;border-collapse:collapse">${rows.map(([l, v]) => `<tr><td style="padding:6px 0;border-bottom:1px solid #e7e5e4">${esc(l)}</td><td style="text-align:right">${money(v)}</td></tr>`).join('')}
-      <tr><td style="padding:6px 0"><b>Total</b></td><td style="text-align:right"><b>${money(pay.total)}</b></td></tr></table>
-      <p class="muted">Paid via ${esc(pay.provider)}, reference ${esc(pay.provider_payment_id || '')}.${isTax ? '' : ' Our payment partner, the merchant of record, emails its own tax invoice.'}</p>`);
-  }
-
-  // ---------- API (signed-in) ----------
+  // ---------- the signed-in API ----------
+  // Each handler gets (req, res, user, query, params). Paths under /api/admin/ are for admins only.
   const api = {
-    'POST /api/signup': async (req, res) => {
-      throttleLogin(ipOf(req));
-      const b = await json(req);
-      const chk = checkEmail(b.email);
-      if (!chk.ok) throw fail(400, 'Enter a valid email address.');
-      if (String(b.password || '').length < 10) throw fail(400, 'Use a password of at least 10 characters.');
-      if (db.prepare('SELECT 1 FROM users WHERE email=?').get(chk.email)) throw fail(409, 'That email already has an account.');
-      const userId = tx(db, () => {
-        const w = db.prepare('INSERT INTO workspaces (name, from_name, monthly_quota) VALUES (?,?,?)').run(String(b.workspace || 'My business').slice(0, 80), String(b.workspace || '').slice(0, 80) || null, config.defaultMonthlyQuota);
-        return Number(db.prepare('INSERT INTO users (workspace_id, email, pass_hash) VALUES (?,?,?)').run(w.lastInsertRowid, chk.email, hashPassword(String(b.password))).lastInsertRowid);
-      });
-      startSession(res, userId);
-      return { ok: true };
-    },
-    'POST /api/login': async (req, res) => {
-      throttleLogin(ipOf(req));
-      const b = await json(req);
-      const u = db.prepare('SELECT * FROM users WHERE email=?').get(String(b.email || '').trim().toLowerCase());
-      if (!u || !checkPassword(String(b.password || ''), u.pass_hash)) throw fail(401, 'Wrong email or password.');
-      startSession(res, u.id);
-      return { ok: true };
-    },
-    'POST /api/logout': async (req, res) => {
-      const t = cookie(req, 'sid'); if (t) db.prepare('DELETE FROM sessions WHERE token=?').run(t);
-      res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0'); return { ok: true };
-    },
+    ...auth.routes,
+
     'GET /api/me': async (req, res, u) => {
       const w = ws(u.workspace_id);
-      const a = allowance(db, w);
-      return { email: u.email, isAdmin: isAdmin(u), appName: config.appName, workspace: w, provider: provider.name, sendingEnabled: config.sendingEnabled, aiEnabled: config.aiEnabled || Boolean(aiClient), aiModel: config.aiModel,
-        usage: { ...a, sentThisMonth: a.used }, signupFormUrl: `${config.baseUrl}/f/${sign(config.secret, 'form', { w: w.id })}` };
+      return { email: u.email, verified: u.verified, isAdmin: auth.isAdmin(u), appName: config.appName, workspace: own(w), provider: provider.name, sendingEnabled: config.sendingEnabled,
+        aiEnabled: config.aiEnabled || Boolean(aiClient), aiModel: config.aiModel, usage: allowance(db, w), signupFormUrl: `${config.baseUrl}/f/${sign(config.secret, 'form', { w: w.id })}` };
     },
     'PUT /api/workspace': async (req, res, u) => {
-      const b = await json(req), w = ws(u.workspace_id);
-      const from = b.from_email !== undefined ? String(b.from_email).trim().toLowerCase() : w.from_email;
-      if (from && !checkEmail(from).ok && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(from)) throw fail(400, 'Enter a valid From address.');
-      const domainChanged = from && w.from_email && from.split('@')[1] !== w.from_email.split('@')[1];
-      db.prepare(`UPDATE workspaces SET name=?, from_name=?, from_email=?, reply_to=?, postal_address=?, domain_verified=CASE WHEN ? THEN 0 ELSE domain_verified END WHERE id=?`)
-        .run(String(b.name ?? w.name).slice(0, 80), String(b.from_name ?? w.from_name ?? '').slice(0, 80), from || null, String(b.reply_to ?? w.reply_to ?? '').trim() || null, String(b.postal_address ?? w.postal_address ?? '').slice(0, 300), domainChanged ? 1 : 0, w.id);
-      return ws(w.id);
+      const b = await json(req, 20_000), w = ws(u.workspace_id), domain = (email) => (email || '').split('@')[1];
+      const from = cut(b.from_email ?? w.from_email, 254).toLowerCase() || null, reply = cut(b.reply_to ?? w.reply_to, 254) || null;
+      if (from && checkEmail(from).reason === 'invalid') throw fail(400, 'Enter a valid From address.');
+      if (reply && checkEmail(reply).reason === 'invalid') throw fail(400, 'Enter a valid Reply-to address.');
+      const same = from && domain(from) === domain(w.from_email); // proof of one domain says nothing about another
+      db.prepare('UPDATE workspaces SET name=?, from_name=?, from_email=?, reply_to=?, postal_address=?, domain_verified=?, domain_check=? WHERE id=?')
+        .run(cut(b.name ?? w.name, 80) || w.name, cut(b.from_name ?? w.from_name, 80), from, reply, cut(b.postal_address ?? w.postal_address, 300), same ? w.domain_verified : 0, same ? w.domain_check : null, w.id);
+      return own(ws(w.id));
     },
     'POST /api/workspace/check-domain': async (req, res, u) => {
-      const b = await json(req), w = ws(u.workspace_id);
-      if (!w.from_email) throw fail(400, 'Set a From address first.');
-      const selectors = String(b.dkim_selectors || '').split(/[\s,]+/).filter(Boolean).slice(0, 5);
-      const r = await checkDomain(w.from_email.split('@')[1], { dkimSelectors: selectors });
-      db.prepare('UPDATE workspaces SET domain_verified=?, domain_check=? WHERE id=?').run(r.ok ? 1 : 0, JSON.stringify(r), w.id);
+      const b = await json(req, 20_000), w = ws(u.workspace_id), domain = w.from_email?.split('@')[1];
+      if (!domain) throw fail(400, 'Set a From address first.');
+      limiter.check(`dns:${w.id}`, 30, HOUR);
+      // People often paste the whole record name instead of the selector.
+      const dkimSelectors = String(b.dkim_selectors || '').split(/[\s,]+/).map((s) => s.replace(/\._domainkey.*$/i, '')).filter(Boolean).slice(0, 5);
+      const odd = dkimSelectors.find((s) => !/^[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63})*$/i.test(s));
+      if (odd) throw fail(400, `"${odd.slice(0, 60)}" is not a DKIM selector. Your provider's record is called something like abc123._domainkey.${domain}; the selector is the part before the first dot.`);
+      const r = await checkDomain(domain, { dkimSelectors, owner: ownershipRecord(config.secret, w.id, domain), ...(resolver ? { resolver } : {}) });
+      // The From address may have changed while we were asking.
+      db.prepare('UPDATE workspaces SET domain_verified=?, domain_check=? WHERE id=? AND from_email=?').run(r.ok ? 1 : 0, JSON.stringify(r), w.id, w.from_email);
       return r;
+    },
+    // The record a sender has to add, before any check has been made.
+    'GET /api/workspace/domain-record': async (req, res, u) => {
+      const w = ws(u.workspace_id), domain = w.from_email?.split('@')[1];
+      return domain ? ownershipRecord(config.secret, w.id, domain) : {};
     },
     'GET /api/usage': async (req, res, u) => allowance(db, ws(u.workspace_id)),
     'PUT /api/workspace/application': async (req, res, u) => {
-      const w = submitApplication(db, ws(u.workspace_id), await json(req));
-      for (const a of config.adminEmails) notify(a, `New sender to review: ${w.name}`, `# ${w.name} applied to send\n\n- **Website:** ${w.website}\n- **Expected volume:** ${w.expected_volume} a month\n\n[button: Review](${config.baseUrl}/app#admin/${w.id})`);
-      return w;
+      auth.requireVerified(u);
+      limiter.check(`apply:${u.workspace_id}`, 10, HOUR);
+      const w = submitApplication(db, ws(u.workspace_id), await json(req, 20_000));
+      notices.admins(`New sender to review: ${w.name}`, `# ${plain(w.name)} applied to send\n\n- **Website:** ${plain(w.website)}\n- **Expected volume:** ${w.expected_volume} a month\n\n[button: Review](${config.baseUrl}/app#admin/${w.id})`);
+      return own(w);
     },
 
     // ---------- billing ----------
-    'GET /api/plans': async () => ({ appName: config.appName, plans: Object.values(PLANS), gstRate: 0.18 }),
+    'GET /api/plans': async () => ({ appName: config.appName, plans: Object.values(PLANS), gstRate: GST_RATE, rupeesBy: billing.methods.inr }),
     'GET /api/billing': async (req, res, u) => {
       const w = ws(u.workspace_id);
-      return { allowance: allowance(db, w), plans: paidPlans().map((p) => ({ ...p, priceINR: priceOf(p.id, 'INR'), priceUSD: priceOf(p.id, 'USD') })), methods: billing.methods, states: INDIAN_STATES,
-        profile: { billing_name: w.billing_name, billing_country: w.billing_country, billing_state: w.billing_state, billing_gstin: w.billing_gstin }, review_status: w.review_status,
-        payments: db.prepare("SELECT id, provider, plan, currency, total, status, invoice_no, created_at, paid_at FROM payments WHERE workspace_id=? AND status!='created' ORDER BY id DESC LIMIT 50").all(w.id) };
+      return { allowance: allowance(db, w), planNote: w.plan_note, plans: paidPlans().map((p) => ({ ...p, priceINR: priceOf(p.id, 'INR'), priceUSD: priceOf(p.id, 'USD') })), methods: billing.methods, testMode: billing.testMode,
+        states: INDIAN_STATES, countries: COUNTRIES, review_status: w.review_status,
+        profile: { billing_name: w.billing_name, billing_country: w.billing_country, billing_state: w.billing_state, billing_gstin: w.billing_gstin },
+        payments: db.prepare(`SELECT id, provider, plan, currency, total, charged_total, charged_currency, status, refund_state, dispute_state, invoice_no, created_at, paid_at, period_end
+          FROM payments WHERE workspace_id=? AND status NOT IN ('created','expired') ORDER BY id DESC LIMIT 50`).all(w.id) };
     },
     'PUT /api/billing/profile': async (req, res, u) => {
-      const b = await json(req);
-      const gstin = String(b.billing_gstin || '').trim().toUpperCase();
+      const b = await json(req, 20_000), country = cut(b.billing_country || 'IN', 2).toUpperCase(), india = country === 'IN';
+      if (!isCountry(country)) throw fail(400, 'Pick your country.');
+      const gstin = india ? cut(b.billing_gstin, 20).toUpperCase() : '', state = india ? cut(b.billing_state, 2).toUpperCase() : '';
       if (gstin && !GSTIN_RE.test(gstin)) throw fail(400, 'That GSTIN does not look right (15 characters, like 29ABCDE1234F1Z5).');
-      const country = String(b.billing_country || 'IN').toUpperCase().slice(0, 2);
-      const state = country === 'IN' ? String(b.billing_state || '').toUpperCase() : null;
-      if (country === 'IN' && state && !INDIAN_STATES[state]) throw fail(400, 'Pick your state.');
-      db.prepare('UPDATE workspaces SET billing_name=?, billing_country=?, billing_state=?, billing_gstin=? WHERE id=?').run(String(b.billing_name || '').slice(0, 120) || null, country, state, gstin || null, u.workspace_id);
+      if (state && !Object.hasOwn(INDIAN_STATES, state)) throw fail(400, 'Pick your state.');
+      db.prepare('UPDATE workspaces SET billing_name=?, billing_country=?, billing_state=?, billing_gstin=? WHERE id=?').run(cut(b.billing_name, 120) || null, country, state || null, gstin || null, u.workspace_id);
       return { ok: true };
     },
-    'POST /api/billing/checkout': async (req, res, u) => billing.checkout(ws(u.workspace_id), u, await json(req)),
-    'POST /api/billing/razorpay/verify': async (req, res, u) => billing.verifyRazorpayCheckout(ws(u.workspace_id), await json(req)),
-    'GET /api/billing/invoices/:id': async (req, res, u, q, p) => {
-      const pay = db.prepare("SELECT * FROM payments WHERE id=? AND workspace_id=? AND status='paid'").get(p.id, u.workspace_id);
-      if (!pay) throw fail(404, 'Invoice not found.');
-      return { __html: invoiceHtml(pay) };
+    'POST /api/billing/checkout': async (req, res, u) => {
+      auth.requireVerified(u);
+      limiter.check(`checkout:${u.workspace_id}`, 20, HOUR, 'You have opened many checkouts. Try again in an hour, or contact us.');
+      return billing.checkout(ws(u.workspace_id), u, await json(req, 20_000));
+    },
+    'POST /api/billing/razorpay/verify': async (req, res, u) => billing.verifyRazorpayCheckout(ws(u.workspace_id), await json(req, 20_000)),
+    'GET /api/billing/payments/:id': async (req, res, u, q, p) => billing.refresh(u.workspace_id, p.id),
+    'GET /api/billing/invoices/:id': async (req, res, u, q, p) => { const { title, html } = invoiceBody(paidOf(u, p.id), config); sendPage(res, 200, title, html); },
+    'GET /api/billing/invoices/:id/pdf': async (req, res, u, q, p) => {
+      const pay = paidOf(u, p.id);
+      limiter.check(`pdf:${u.workspace_id}`, 20, HOUR);
+      const pdf = await billing.invoicePdf(pay);
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': pdf.length, 'Content-Disposition': `attachment; filename="${pay.invoice_no.replace(/[^\w-]+/g, '-')}.pdf"`, 'Cache-Control': 'no-store' });
+      res.end(pdf);
     },
 
     // ---------- sender review (admins) ----------
-    'GET /api/admin/workspaces': async (req, res, u, q) => { requireAdmin(u); return listForAdmin(db, q.get('status')); },
-    'GET /api/admin/workspaces/:id': async (req, res, u, q, p) => { requireAdmin(u); return detailForAdmin(db, p.id); },
+    'GET /api/admin/workspaces': async (req, res, u, q) => listForAdmin(db, q.get('status')),
+    'GET /api/admin/workspaces/:id': async (req, res, u, q, p) => detailForAdmin(db, p.id),
     'POST /api/admin/workspaces/:id/action': async (req, res, u, q, p) => {
-      requireAdmin(u);
-      const b = await json(req);
-      const w = adminAction(db, u.email, p.id, b);
-      const owner = db.prepare('SELECT email FROM users WHERE workspace_id=? ORDER BY id LIMIT 1').get(p.id)?.email;
-      if (b.action === 'approve') notify(owner, `You're approved to send on ${config.appName}`, `# You're approved\n\nYou can now send campaigns to your subscribers.${b.note ? `\n\n${b.note}` : ''}\n\n[button: Open the app](${config.baseUrl}/app)`);
-      if (b.action === 'reject') notify(owner, `Your ${config.appName} application`, `# We couldn't approve your account\n\n${b.note}\n\nReply to this email if you think we got it wrong.`);
-      if (b.action === 'block') notify(owner, `Sending paused on your ${config.appName} account`, `# Sending is paused\n\n${b.note}\n\nReply to this email to talk to us.`);
+      const b = await json(req, 20_000), w = adminAction(db, u.email, p.id, b), tell = (subject, text) => notices.owner(p.id, subject, text), app = config.appName;
+      if (b.action === 'approve') tell(`You're approved to send on ${app}`, `# You're approved\n\nYou can now send campaigns to your subscribers.${b.note ? `\n\n${b.note}` : ''}\n\n[button: Open the app](${config.baseUrl}/app)`);
+      if (b.action === 'reject') tell(`Your ${app} application`, `# We couldn't approve your account\n\n${b.note}\n\n${notices.contact()} if you think we got it wrong.`);
+      if (b.action === 'block') tell(`Sending paused on your ${app} account`, `# Sending is paused\n\n${b.note}\n\n${notices.contact()} to talk to us.`);
       return w;
     },
+    // Asks Dodo how a payment stands right now, for when a customer says they paid and nothing happened.
+    'POST /api/admin/payments/:id/sync': async (req, res, u, q, p) => {
+      const pay = db.prepare("SELECT * FROM payments WHERE id=? AND provider='dodo'").get(p.id);
+      if (!pay) throw fail(404, 'That is not a Dodo payment.');
+      try { const now = await billing.reconcile(pay); return { status: now.status, refund_state: now.refund_state, dispute_state: now.dispute_state }; } catch (e) {
+        log.warn('Could not ask Dodo about a payment', { err: e, payment: p.id });
+        throw fail(502, e.message);
+      }
+    },
 
+    // ---------- contacts ----------
     'GET /api/contacts': async (req, res, u, q) => {
-      const where = ['workspace_id=?'], args = [u.workspace_id];
+      const where = ['workspace_id=?', "status!='erased'"], args = [u.workspace_id], text = cut(q.get('q'), 200), page = Math.min(1e6, Math.max(0, Math.floor(Number(q.get('page')) || 0)));
       if (q.get('status')) { where.push('status=?'); args.push(q.get('status')); }
-      if (q.get('q')) { where.push('(email LIKE ? OR name LIKE ?)'); args.push(`%${q.get('q')}%`, `%${q.get('q')}%`); }
-      const pageN = Math.max(0, Number(q.get('page') || 0));
-      const rows = db.prepare(`SELECT id, email, name, tags, status, consent_source, consent_at, last_sent_at FROM contacts WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT 100 OFFSET ?`).all(...args, pageN * 100);
-      const counts = Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM contacts WHERE workspace_id=? GROUP BY status').all(u.workspace_id).map((r) => [r.status, r.n]));
-      return { rows, counts };
+      if (text) { where.push("(email LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\')"); const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`; args.push(like, like); }
+      const rows = db.prepare(`SELECT id, email, name, tags, status, consent_source, consent_at, last_sent_at FROM contacts WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT 101 OFFSET ?`).all(...args, page * 100);
+      const counts = Object.fromEntries(db.prepare("SELECT status, COUNT(*) n FROM contacts WHERE workspace_id=? AND status!='erased' GROUP BY status").all(u.workspace_id).map((r) => [r.status, r.n]));
+      return { rows: rows.slice(0, 100), counts, page, more: rows.length > 100 };
     },
     'POST /api/contacts/import': async (req, res, u) => {
+      limiter.check(`import:${u.workspace_id}`, 30, HOUR, 'You have imported many files. Try again in an hour.');
       const b = await json(req);
-      return importContacts(db, u.workspace_id, { csv: b.csv, consentSource: b.consent_source, attested: b.attested === true, tag: String(b.tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''), ip: ipOf(req) });
+      return importContacts(db, u.workspace_id, { csv: b.csv, consentSource: b.consent_source, attested: b.attested === true, tag: tagOf(b.tag), ip: ipOf(req) });
     },
     'POST /api/contacts/:id/unsubscribe': async (req, res, u, q, p) => {
-      const c = db.prepare('SELECT id FROM contacts WHERE id=? AND workspace_id=?').get(p.id, u.workspace_id);
+      const c = db.prepare("SELECT id FROM contacts WHERE id=? AND workspace_id=? AND status!='erased'").get(p.id, u.workspace_id);
       if (!c) throw fail(404, 'Contact not found.');
-      unsubscribeContact(db, c.id, { source: 'admin', ip: ipOf(req) }); return { ok: true };
-    },
-    // Right to erasure: delete the person's data but keep the address on the do-not-mail list.
-    'DELETE /api/contacts/:id': async (req, res, u, q, p) => {
-      const c = db.prepare('SELECT * FROM contacts WHERE id=? AND workspace_id=?').get(p.id, u.workspace_id);
-      if (!c) throw fail(404, 'Contact not found.');
-      tx(db, () => {
-        db.prepare("INSERT OR IGNORE INTO suppressions (workspace_id, email, reason) VALUES (?,?,'erased')").run(u.workspace_id, c.email);
-        db.prepare('DELETE FROM messages WHERE contact_id=?').run(c.id);
-        db.prepare('DELETE FROM contacts WHERE id=?').run(c.id);
-      });
+      unsubscribeContact(db, c.id, { source: 'admin', ip: ipOf(req) });
       return { ok: true };
     },
+    'DELETE /api/contacts/:id': async (req, res, u, q, p) => { eraseContact(db, u.workspace_id, p.id); return { ok: true }; },
 
-    'GET /api/campaigns': async (req, res, u) => db.prepare('SELECT id, name, subject, status, status_reason, tag, created_at, started_at, finished_at FROM campaigns WHERE workspace_id=? ORDER BY id DESC').all(u.workspace_id)
-      .map((c) => ({ ...c, stats: campaignStats(c.id) })),
+    // ---------- campaigns ----------
+    'GET /api/campaigns': async (req, res, u) => {
+      const stats = statsFor('campaign_id IN (SELECT id FROM campaigns WHERE workspace_id=? ORDER BY id DESC LIMIT 200)', u.workspace_id);
+      return db.prepare('SELECT id, name, subject, status, status_reason, tag, created_at, started_at, finished_at FROM campaigns WHERE workspace_id=? ORDER BY id DESC LIMIT 200').all(u.workspace_id).map((c) => ({ ...c, stats: stats(c.id) }));
+    },
     'POST /api/campaigns': async (req, res, u) => {
-      const b = await json(req);
-      const r = db.prepare('INSERT INTO campaigns (workspace_id, name, subject, preheader, body_md, tag, ai_model) VALUES (?,?,?,?,?,?,?)')
-        .run(u.workspace_id, String(b.name || 'Untitled campaign').slice(0, 120), String(b.subject || ''), String(b.preheader || ''), String(b.body_md || ''), String(b.tag || ''), b.ai_model || null);
+      const r = db.prepare('INSERT INTO campaigns (name, subject, preheader, body_md, tag, ai_model, workspace_id) VALUES (?,?,?,?,?,?,?)')
+        .run(...campaignFields(await json(req), { name: '', subject: '', preheader: '', body_md: '', tag: '', ai_model: null }), u.workspace_id);
       return campaignOf(u, r.lastInsertRowid);
     },
     'GET /api/campaigns/:id': async (req, res, u, q, p) => {
       const c = campaignOf(u, p.id), w = ws(u.workspace_id);
-      const audience = db.prepare(audienceQuery(c.tag)).all(...(c.tag ? [w.id, c.tag] : [w.id])).length;
-      return { ...c, stats: campaignStats(c.id), lint: lintCampaign(c), preflight: preflight(db, config, provider.name, w, c), audience,
-        preview: renderEmail({ bodyHtml: markdownToHtml(c.body_md.replaceAll('{{first_name}}', 'Asha')), preheader: c.preheader, workspace: w, unsubscribeUrl: '#unsubscribe' }) };
+      const audience = db.prepare(`SELECT COUNT(*) n FROM (${audienceQuery(c.tag)})`).get(...(c.tag ? [w.id, c.tag] : [w.id])).n;
+      const sample = c.body_md.replaceAll('{{first_name}}', 'Asha').replaceAll('{{name}}', 'Asha Rao').replaceAll('{{email}}', 'asha@example.com');
+      return { ...c, stats: statsFor('campaign_id=?', c.id)(c.id), lint: lintCampaign(c), preflight: preflight(db, config, provider.name, w, c), audience,
+        preview: renderEmail({ bodyHtml: markdownToHtml(sample), preheader: c.preheader, workspace: w, unsubscribeUrl: '#unsubscribe' }) };
     },
     'PUT /api/campaigns/:id': async (req, res, u, q, p) => {
-      const c = campaignOf(u, p.id);
+      const b = await json(req), c = campaignOf(u, p.id);
       if (c.status !== 'draft') throw fail(409, 'Only drafts can be edited.');
-      const b = await json(req);
-      db.prepare('UPDATE campaigns SET name=?, subject=?, preheader=?, body_md=?, tag=?, ai_model=COALESCE(?, ai_model) WHERE id=?')
-        .run(String(b.name ?? c.name).slice(0, 120), String(b.subject ?? c.subject), String(b.preheader ?? c.preheader), String(b.body_md ?? c.body_md), String(b.tag ?? c.tag), b.ai_model ?? null, c.id);
+      db.prepare('UPDATE campaigns SET name=?, subject=?, preheader=?, body_md=?, tag=?, ai_model=? WHERE id=?').run(...campaignFields(b, c), c.id);
       return api['GET /api/campaigns/:id'](req, res, u, q, p);
     },
-    'POST /api/campaigns/:id/send': async (req, res, u, q, p) => ({ ...sender.start(u.workspace_id, Number(p.id)), provider: provider.name }),
+    'POST /api/campaigns/:id/send': async (req, res, u, q, p) => ({ ...sender.start(u.workspace_id, p.id), provider: provider.name }),
     'POST /api/campaigns/:id/pause': async (req, res, u, q, p) => {
       const c = campaignOf(u, p.id);
-      if (c.status !== 'sending') throw fail(409, 'Only a campaign that is sending can be paused.');
-      db.prepare("UPDATE campaigns SET status='paused', status_reason='Paused by you.' WHERE id=?").run(c.id); return { ok: true };
+      if (!db.prepare("UPDATE campaigns SET status='paused', status_reason='Paused by you.' WHERE id=? AND status='sending'").run(c.id).changes) throw fail(409, 'Only a campaign that is sending can be paused.');
+      return { ok: true };
     },
-    // A test goes only to the signed-in user's own address, so it can't be used to mail strangers.
+    // A test goes only to the signed-in user's own, confirmed address, so it can't be used to mail strangers.
     'POST /api/campaigns/:id/test': async (req, res, u, q, p) => {
       const c = campaignOf(u, p.id), w = ws(u.workspace_id);
+      auth.requireVerified(u);
       const problems = preflight(db, config, provider.name, w, c, { test: true });
       if (problems.length) throw fail(422, problems[0], { problems });
-      const fake = { id: 0, email: u.email, name: 'Test' };
-      const r = await sender.sendOne(w, { ...c, subject: `[Test] ${c.subject}` }, { id: 0 }, fake, []);
-      return { ok: true, to: u.email, provider: provider.name, id: r.id };
+      limiter.check(`test:${u.user_id}`, 20, HOUR, 'You have sent many tests. Try again in an hour.');
+      try {
+        const r = await sender.sendOne(w, { ...c, subject: `[Test] ${c.subject}` }, { id: 0 }, { id: 0, email: u.email, name: 'Test' }, []);
+        return { ok: true, to: u.email, provider: provider.name, id: r.id };
+      } catch (e) {
+        log.warn('A test email was not sent', { err: e, workspace: w.id });
+        throw fail(502, e.kind === 'refused' ? `The mail service refused the test: ${e.message.slice(0, 200)}` : 'The mail service is not answering right now. Try again in a few minutes.');
+      }
     },
     'POST /api/ai/draft': async (req, res, u) => {
-      const b = await json(req), w = ws(u.workspace_id);
-      return draftCampaign({ brief: String(b.brief || '').slice(0, 4000), tone: b.tone, language: b.language, audience: b.audience, businessName: w.from_name || w.name, links: (b.links || []).filter((l) => /^https?:\/\//.test(l)).slice(0, 5) }, { config, client: aiClient });
+      const b = await json(req, 50_000), w = ws(u.workspace_id);
+      // Real drafts cost money, so they need a confirmed address and have a limit. The plain template is free.
+      if (config.aiEnabled || aiClient) { auth.requireVerified(u); limiter.check(`ai:${w.id}`, 20, HOUR, 'You have made many drafts. Try again in an hour.'); }
+      const links = (Array.isArray(b.links) ? b.links : []).map((l) => cut(l, 500)).filter((l) => /^https?:\/\//.test(l)).slice(0, 5);
+      return draftCampaign({ brief: cut(b.brief, 4000), tone: cut(b.tone, 60) || undefined, language: cut(b.language, 60) || undefined, audience: cut(b.audience, 300), businessName: w.from_name || w.name, links }, { config, client: aiClient });
     },
   };
 
+  const open = new Set([...auth.open, '/api/plans']);
   const routes = Object.entries(api).map(([k, fn]) => {
-    const [method, path] = k.split(' ');
-    const names = []; const re = new RegExp(`^${path.replace(/:(\w+)/g, (_, n) => { names.push(n); return '(\\d+)'; })}$`);
-    return { method, re, names, fn, open: ['/api/signup', '/api/login', '/api/logout', '/api/plans'].includes(path) };
+    const [method, path] = k.split(' '), names = [];
+    const re = new RegExp(`^${path.replace(/:(\w+)/g, (_, n) => { names.push(n); return '(\\d{1,15})'; })}$`);
+    return { method, re, names, fn, open: open.has(path) };
   });
 
-  // ---------- public pages ----------
-  async function publicRoute(req, res, url) {
-    const path = url.pathname;
-    let m;
-    if ((m = path.match(/^\/t\/o\/([\w.-]+)\.gif$/))) {
-      const d = verify(config.secret, 'o', m[1]);
-      if (d) db.prepare("UPDATE messages SET opened_at=COALESCE(opened_at, datetime('now')) WHERE id=?").run(d.m);
-      res.writeHead(200, { 'Content-Type': 'image/gif', 'Cache-Control': 'no-store' }); res.end(GIF); return true;
-    }
-    if ((m = path.match(/^\/t\/c\/([\w.-]+)$/))) {
-      // The destination comes from our links table, never from the URL, so this can't be used as an open redirect.
-      const d = verify(config.secret, 'c', m[1]);
-      const link = d && db.prepare('SELECT l.url FROM links l JOIN messages m ON m.campaign_id=l.campaign_id WHERE l.id=? AND m.id=?').get(d.l, d.m);
-      if (!link) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page('Link not found', '<p>This link is not valid.</p>')); return true; }
-      db.prepare("UPDATE messages SET clicked_at=COALESCE(clicked_at, datetime('now')), opened_at=COALESCE(opened_at, datetime('now')) WHERE id=?").run(d.m);
-      res.writeHead(302, { Location: link.url, 'Cache-Control': 'no-store' }); res.end(); return true;
-    }
-    if ((m = path.match(/^\/u\/([\w.-]+)$/))) {
-      const d = verify(config.secret, 'u', m[1]);
-      const c = d && db.prepare('SELECT c.*, w.name wname, w.from_name FROM contacts c JOIN workspaces w ON w.id=c.workspace_id WHERE c.id=? AND c.workspace_id=?').get(d.c, d.w);
-      if (!c) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page('Not found', '<p>This unsubscribe link is not valid.</p>')); return true; }
-      if (req.method === 'POST') {
-        // RFC 8058 one-click (mail apps POST "List-Unsubscribe=One-Click") or the button on our page.
-        await readBody(req, 10_000);
-        unsubscribeContact(db, c.id, { source: 'unsubscribe link', ip: ipOf(req), messageId: d.m });
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(page('Unsubscribed', `<h2>You're unsubscribed</h2><p>${esc(c.email)} won't get more emails from ${esc(c.from_name || c.wname)}.</p>`)); return true;
-      }
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(page('Unsubscribe', c.status === 'unsubscribed'
-        ? `<h2>You're already unsubscribed</h2><p>${esc(c.email)} gets no emails from ${esc(c.from_name || c.wname)}.</p>`
-        : `<h2>Unsubscribe</h2><p>Stop emails from ${esc(c.from_name || c.wname)} to ${esc(c.email)}?</p><form method="post"><button>Unsubscribe</button></form>`));
-      return true;
-    }
-    if ((m = path.match(/^\/f\/([\w.-]+)$/))) {
-      const d = verify(config.secret, 'form', m[1]); const w = d && ws(d.w);
-      if (!w) { res.writeHead(404); res.end('Not found'); return true; }
-      const title = esc(w.from_name || w.name);
-      if (req.method === 'POST') {
-        const b = await form(req);
-        if (b.website) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page('Thanks', '<p>Thanks!</p>')); return true; } // honeypot
-        try {
-          const r = signupPending(db, w.id, { email: b.email, name: b.name, ip: ipOf(req), source: `sign-up form ${config.baseUrl}/f` });
-          if (!r.already && !r.blocked && w.from_email) await sendConfirmation(w, { ...r, email: String(b.email).trim().toLowerCase() });
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-          res.end(page('Check your inbox', r.already ? `<h2>You're already subscribed</h2>` : `<h2>Check your inbox</h2><p>We sent a link to confirm your subscription to ${title}.</p>`));
-        } catch (e) {
-          res.writeHead(e.status || 400, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page('Try again', `<p>${esc(e.message)}</p><p><a href="">Back</a></p>`));
-        }
-        return true;
-      }
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(page(`Subscribe to ${title}`, `<h2>Get emails from ${title}</h2><form method="post"><input name="name" placeholder="Your name" autocomplete="name"><input name="email" type="email" required placeholder="you@example.com" autocomplete="email"><input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true"><button>Subscribe</button></form><p class="muted">We'll email you a link to confirm. You can unsubscribe at any time.</p>`));
-      return true;
-    }
-    if ((m = path.match(/^\/confirm\/([\w.-]+)$/))) {
-      const d = verify(config.secret, 'confirm', m[1]);
-      const c = d && confirmContact(db, d.c, ipOf(req));
-      res.writeHead(c ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(page(c ? 'Confirmed' : 'Not found', c ? "<h2>You're subscribed</h2><p>Thanks for confirming.</p>" : '<p>This link is not valid.</p>'));
-      return true;
-    }
-    if (path === '/webhooks/ses' && req.method === 'POST') {
-      const r = await handleSes(db, await readBody(req, 300_000), { fetchImpl });
-      res.writeHead(r.status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(r.body)); return true;
-    }
-    if (path === '/webhooks/generic' && req.method === 'POST') {
-      const r = handleGeneric(db, await readBody(req, 300_000), req.headers['x-signature'], config.webhookSecret);
-      res.writeHead(r.status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(r.body)); return true;
-    }
-    if (path === '/webhooks/razorpay' && req.method === 'POST') {
-      const r = billing.razorpayWebhook(await readBody(req, 300_000), req.headers['x-razorpay-signature']);
-      res.writeHead(r.status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(r.body)); return true;
-    }
-    if (path === '/webhooks/dodo' && req.method === 'POST') {
-      const r = billing.dodoWebhook(await readBody(req, 300_000), req.headers);
-      res.writeHead(r.status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(r.body)); return true;
-    }
-    // Stand-in checkout for development only. Off in production unless PAYMENTS_MOCK=true.
-    if ((m = path.match(/^\/billing\/mock\/(\d+)$/))) {
-      const u = currentUser(req);
-      const pay = config.paymentsMock && u && db.prepare("SELECT * FROM payments WHERE id=? AND workspace_id=? AND provider='mock'").get(Number(m[1]), u.workspace_id);
-      if (!pay) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page('Not found', '<p>Not found.</p>')); return true; }
-      if (req.method === 'POST') {
-        const b = await form(req);
-        if (b.result === 'pay') billing.markPaid(pay.id, { providerPaymentId: `mockpay_${pay.id}`, total: pay.total, currency: pay.currency });
-        else db.prepare("UPDATE payments SET status='failed' WHERE id=? AND status='created'").run(pay.id);
-        res.writeHead(303, { Location: `/app#billing?paid=${pay.id}` }); res.end(); return true;
-      }
-      const money = `${pay.currency === 'INR' ? '₹' : '$'}${(pay.total / 100).toFixed(2)}`;
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(page('Test checkout', `<h2>Test checkout</h2><p>No money moves here. This page stands in for ${pay.currency === 'INR' ? 'Razorpay' : 'the card checkout'} while payments are not set up.</p>
-        <p><b>${esc(PLANS[pay.plan].name)} plan</b>: ${money}${pay.tax ? ` including ₹${(pay.tax / 100).toFixed(2)} GST` : ''}</p>
-        <form method="post"><input type="hidden" name="result" value="pay"><button>Simulate a successful payment</button></form>
-        <form method="post"><input type="hidden" name="result" value="fail"><button style="background:#78716c">Simulate a failed payment</button></form>`));
-      return true;
-    }
-    if (path === '/healthz') { res.writeHead(200); res.end('ok'); return true; }
-    return false;
+  async function apiRoute(req, res, url) {
+    if (req.method !== 'GET') refuseOtherSites(req, config.baseUrl);
+    const route = routes.find((r) => r.method === req.method && r.re.test(url.pathname));
+    if (!route) throw fail(404, 'Not found.');
+    const u = auth.currentUser(req);
+    if (!u && !route.open) throw fail(401, 'Sign in first.');
+    if (url.pathname.startsWith('/api/admin/') && !auth.isAdmin(u)) throw fail(403, 'Admins only.');
+    const ids = url.pathname.match(route.re).slice(1).map(Number);
+    const out = await route.fn(req, res, u, url.searchParams, Object.fromEntries(route.names.map((n, i) => [n, ids[i]])));
+    if (!res.headersSent) sendJson(res, 200, out); // invoices write their own page or file
   }
+
+  // ---------- every request ----------
+
+  // Links in emails carry tokens. Those stay out of the logs.
+  const forLog = (path) => path.replace(/^\/(u|f|confirm|t\/[oc])\/.*/, '/$1/...').slice(0, 200);
 
   async function handle(req, res) {
-    const url = new URL(req.url, config.baseUrl);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    const began = performance.now();
+    let path = '';
+    res.on('finish', () => {
+      log.debug('request', { method: req.method, path: forLog(path), status: res.statusCode, ms: Math.round(performance.now() - began) });
+      if (stopping) req.socket.destroySoon(); // once the answer is out; a proxy would keep the connection open and hold up the stop
+    });
+    baseHeaders(res, config.baseUrl.startsWith('https:'));
     try {
-      if (url.pathname.startsWith('/api/')) {
-        // Requests that change data must come from our own page.
-        if (req.method !== 'GET' && req.headers.origin && req.headers.origin !== new URL(config.baseUrl).origin) throw fail(403, 'Cross-site request refused.');
-        const route = routes.find((r) => r.method === req.method && r.re.test(url.pathname));
-        if (!route) throw fail(404, 'Not found.');
-        const u = currentUser(req);
-        if (!route.open && !u) throw fail(401, 'Sign in first.');
-        const params = Object.fromEntries(route.names.map((n, i) => [n, Number(url.pathname.match(route.re)[i + 1])]));
-        const out = await route.fn(req, res, u, url.searchParams, params);
-        if (out && out.__html) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(out.__html); return; }
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify(out));
-        return;
-      }
-      if (await publicRoute(req, res, url)) return;
-      // Static files for the app.
-      const PAGES = { '/': 'index.html', '/app': 'app.html', '/terms': 'terms.html', '/privacy': 'privacy.html', '/acceptable-use': 'acceptable-use.html', '/about': 'about.html', '/contact': 'contact.html', '/pricing': 'pricing.html', '/refunds': 'refunds.html' };
-      const file = PAGES[url.pathname] || url.pathname.slice(1);
-      if (!/^[\w.-]+$/.test(file)) throw fail(404, 'Not found.');
-      let body = await readFile(join(PUBLIC_DIR, file)).catch(() => null);
-      if (!body) throw fail(404, 'Not found.');
-      if (extname(file) === '.html') body = renderPage(body.toString('utf8'), config);
-      // The app page loads Razorpay Checkout; nothing else loads outside scripts.
-      const rzp = file === 'app.html' ? ' https://checkout.razorpay.com' : '';
-      const csp = `default-src 'self'; script-src 'self'${rzp}; img-src 'self' data:${rzp ? ' https://*.razorpay.com' : ''}; frame-src 'self' data:${rzp ? ' https://api.razorpay.com https://checkout.razorpay.com' : ''}; connect-src 'self'${rzp ? ' https://*.razorpay.com' : ''}; style-src 'self' 'unsafe-inline'`;
-      res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Content-Security-Policy': csp, ...(extname(file) === '.woff2' ? { 'Cache-Control': 'public, max-age=31536000' } : {}) });
-      res.end(body);
-    } catch (e) {
-      const status = e.status || 500;
-      if (status === 500) console.error(e);
-      if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: status === 500 ? 'Something went wrong.' : e.message, problems: e.problems }));
-    }
+      let url;
+      try { url = new URL(req.url.startsWith('/') ? `http://app${req.url}` : req.url); } catch { throw fail(400, 'That address is not valid.'); }
+      path = url.pathname;
+      if (path.startsWith('/api/')) await apiRoute(req, res, url);
+      else if (!(await publicRoute(req, res, url))) await serveFile(req, res, path, PUBLIC_DIR, config);
+    } catch (e) { answerError(req, res, path, e); }
   }
 
-  const server = http.createServer(handle);
-  let timer = null;
+  function answerError(req, res, path, e) {
+    const ours = e instanceof AppError, status = ours ? e.status : 500, message = ours ? e.message : 'Something went wrong.';
+    if (!ours) log.error('A request failed', { err: e, method: req.method, path: forLog(path) });
+    if (res.headersSent) { res.destroy(); return; }
+    if (e.retryAfter) res.setHeader('Retry-After', e.retryAfter);
+    if (/^\/(api|webhooks)\//.test(path) || !/text\/html/.test(req.headers.accept || '')) return sendJson(res, status, { error: message, ...(ours && e.problems ? { problems: e.problems } : {}) });
+    sendPage(res, status, status === 404 ? 'Page not found' : 'Something went wrong', `<h2>${status === 404 ? 'This page does not exist' : 'That did not work'}</h2><p>${status === 404 ? 'The link may be old or mistyped.' : message}</p><p><a href="/">Go to the home page</a></p>`);
+  }
+
+  // Load balancers keep connections open for about 60 seconds; ours have to stay open longer, or some requests hit a closed one.
+  const server = http.createServer({ keepAliveTimeout: 65_000, headersTimeout: 66_000, requestTimeout: 120_000 }, handle);
+
+  // ---------- background jobs ----------
+
+  const timers = [];
+  function every(ms, what, job) {
+    let busy = false;
+    timers.push(setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try { await job(); } catch (e) { log.error(`${what} failed`, { err: e }); } finally { busy = false; }
+    }, ms));
+  }
+  function cleanUp() {
+    auth.cleanUp();
+    limiter.prune();
+    db.prepare("DELETE FROM webhook_events WHERE created_at<datetime('now','-90 days')").run();
+  }
+
   return {
-    server, db, sender, provider, handle,
-    startWorker() { timer = setInterval(() => sender.tick().catch((e) => console.error('send tick failed', e)), config.tickMs); },
-    stop() { clearInterval(timer); server.close(); },
+    server, db, sender, billing, provider, handle,
+    startWorker() {
+      every(config.tickMs, 'Sending', sender.tick);
+      every(60_000, 'Checking payments', () => billing.checkDue());
+      every(HOUR, 'Cleaning up', cleanUp);
+      cleanUp();
+    },
+    // Stops taking requests, lets the ones that are running and the emails that are on their way finish, then closes the database.
+    async stop(graceMs = 20_000) {
+      if (stopping) return;
+      stopping = true;
+      timers.forEach(clearInterval);
+      const closed = new Promise((r) => server.close(r));
+      let timer;
+      await Promise.race([Promise.all([closed, sender.stop()]), new Promise((r) => { timer = setTimeout(r, graceMs); })]);
+      clearTimeout(timer);
+      server.closeAllConnections();
+      provider.close?.();
+      db.close();
+    },
   };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  const { errors, warnings } = checkConfig(defaultConfig);
+  for (const w of warnings) log.warn(w);
+  for (const e of errors) log.error(e);
+  if (errors.length) { log.error('Not started. Fix the settings above; .env.example explains each one.'); process.exit(1); }
+
+  process.on('uncaughtException', (e) => { log.error('The app crashed', { err: e }); process.exit(1); });
   const app = await createApp();
+  app.server.on('error', (e) => { log.error(e.code === 'EADDRINUSE' ? `Port ${defaultConfig.port} is already in use.` : 'The server could not start', { err: e }); process.exit(1); });
   app.server.listen(defaultConfig.port, () => {
-    console.log(`Mail app on ${defaultConfig.baseUrl}`);
-    console.log(`Sending: ${app.provider.name}${defaultConfig.sendingEnabled ? '' : ' (real sending is off; mail is written to ' + defaultConfig.outboxDir + ')'}`);
-    console.log(`AI writing: ${defaultConfig.aiEnabled ? defaultConfig.aiModel : 'template only (no API key set)'}`);
-    if (defaultConfig.secretIsEphemeral) console.log('Warning: APP_SECRET is not set, so links in sent mail stop working after a restart.');
+    log.info(`${defaultConfig.appName} is running on ${defaultConfig.baseUrl}`);
+    log.info(`Sending: ${app.provider.name}${defaultConfig.sendingEnabled ? '' : ` (real sending is off; mail is written to ${defaultConfig.outboxDir})`}`);
+    log.info(`AI writing: ${defaultConfig.aiEnabled ? defaultConfig.aiModel : 'template only (no API key set)'}`);
+    log.info(`Payments: ${app.billing.methods.inr || 'none'} in rupees, ${app.billing.methods.card || 'none'} from other countries${app.billing.testMode ? ' (test mode)' : ''}`);
+    app.startWorker();
   });
-  app.startWorker();
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.once(signal, async () => {
+      log.info('Stopping: finishing what is running');
+      try { await app.stop(); } catch (e) { log.error('Did not stop cleanly', { err: e }); }
+      process.exit(0);
+    });
+  }
 }

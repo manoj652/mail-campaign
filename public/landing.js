@@ -14,9 +14,11 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let cur = 'INR';
   try { if (localStorage.getItem('currency') === 'USD') cur = 'USD'; } catch { /* storage is off */ }
+  // When Dodo Payments sells in rupees it works out the tax and sends the invoice, so neither can be promised here.
+  const byDodo = data.rupeesBy === 'dodo';
   const n = (x) => x.toLocaleString(cur === 'INR' ? 'en-IN' : 'en-US');
   const price = (p) => (cur === 'INR' ? `₹${n(p.inr)}` : `$${n(p.usd)}`);
-  const rate = (p) => (cur === 'INR' ? `₹${Math.round((p.inr / p.emails) * 1000)} per 1,000 emails, plus GST` : `$${((p.usd / p.emails) * 1000).toFixed(2)} per 1,000 emails`);
+  const rate = (p) => (cur === 'INR' ? `₹${Math.round((p.inr / p.emails) * 1000)} per 1,000 emails, plus ${byDodo ? 'tax' : 'GST'}` : `$${((p.usd / p.emails) * 1000).toFixed(2)} per 1,000 emails`);
 
   function render() {
     document.querySelectorAll('#curToggle button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.cur === cur));
@@ -27,8 +29,9 @@
         <a class="btn${pop ? '' : ' ghost'}" href="/app?signup" aria-label="${free ? 'Start free' : `Choose ${esc(p.name)}`}">${free ? 'Start free' : 'Choose'}</a></div>`;
     }).join('');
     $('priceNote').textContent = cur === 'INR'
-      ? `Prices exclude ${Math.round(data.gstRate * 100)}% GST. Pay by UPI, card or netbanking; GST invoice included.`
-      : 'Card payments from outside India go through our payment partner, which adds any local sales tax and sends the invoice.';
+      ? (byDodo ? 'Any tax is added at checkout. Pay by UPI or card through our payment partner, Dodo Payments, which sends the invoice.'
+        : `Prices exclude ${Math.round(data.gstRate * 100)}% GST. Pay by UPI, card or netbanking; GST invoice included.`)
+      : 'Card payments from outside India go through our payment partner, Dodo Payments, which adds any local sales tax and sends the invoice.';
     calc();
   }
 
@@ -42,7 +45,7 @@
     // The trial is a one-time allowance, not a monthly one, so always say which plan comes after it.
     else if (need <= trial.emails) out = `<p>${n(need)} emails a month</p><b>Free to start</b><p class="sub">The trial covers your first ${n(trial.emails)} emails. After that, ${esc(pick.name)} fits at ${price(pick)} for ${pick.days} days.</p>`;
     else {
-      const tax = cur === 'INR' ? `₹${n(Math.round(pick.inr * (1 + data.gstRate)))} with GST` : 'Any local tax is added at checkout';
+      const tax = cur === 'INR' && !byDodo ? `₹${n(Math.round(pick.inr * (1 + data.gstRate)))} with GST` : 'Any tax is added at checkout';
       out = `<p>${n(need)} emails a month fits <strong>${esc(pick.name)}</strong></p><b>${price(pick)}</b><p class="sub">${tax}. ${Math.round((need / pick.emails) * 100)}% of the plan used.</p>`;
     }
     $('res').innerHTML = out + paid.map((p) => `<div class="row${p === pick ? ' on' : ''}"><span>${esc(p.name)}</span><div><i style="width:${(p.emails / max) * 100}%"></i></div><span>${n(p.emails)}</span></div>`).join('');

@@ -8,23 +8,23 @@
 <body>
 {{header}}
 <main class="band"><div class="doc">
-<p class="draft">Draft for review by a lawyer before launch. Replace the bracketed parts with your company's details.</p>
+{{draft}}
 <h1>Privacy policy</h1>
-<p><span class="blank">[Company name]</span> ("we") runs this email service. This policy covers two groups: our customers, and the people our customers email.</p>
+<p>{{company}} ("we") runs this email service. This policy covers two groups: our customers, and the people our customers email.</p>
 <h2>Our customers</h2>
 <ul><li>We keep your email address, business details, billing details (including GSTIN), and how you use the service.</li>
 <li>We use them to run your account, review senders, prevent abuse, invoice you and meet tax law.</li>
-<li>Payments are handled by Razorpay (India) and <span class="blank">[card payment partner]</span> (outside India). We never see or store your card numbers.</li></ul>
+<li>Payments are handled by {{payPartners}}, who get what they need for that, such as your name and email address. We never see or store your card numbers.</li></ul>
 <h2>People our customers email</h2>
 <ul><li>Our customer decides who they email and is responsible for having their consent. We process these contacts only on their instructions.</li>
 <li>For each contact we keep the email address, name if given, where and when they agreed, and whether they opened or clicked emails or unsubscribed.</li>
 <li>Every email has an unsubscribe link that works in one click. Once you unsubscribe, that sender cannot email you again through us.</li>
-<li>To have your data deleted, use the unsubscribe link and contact the sender, or write to us at <span class="blank">[privacy@yourdomain]</span>.</li></ul>
+<li>To have your data deleted, use the unsubscribe link and contact the sender, or write to us at {{privacyEmail}}.</li></ul>
 <h2>Where data is stored and who we share it with</h2>
-<p>Data is stored in <span class="blank">[region, for example AWS Mumbai]</span>. Email is delivered through Amazon Web Services. If AI writing is used, the brief the customer types is sent to Anthropic to draft the email; contact lists are not sent. We do not sell personal data.</p>
+<p>Data is stored in {{dataRegion}}. Email is delivered through Amazon Web Services. If AI writing is used, the brief the customer types is sent to Anthropic to draft the email; contact lists are not sent. We do not sell personal data.</p>
 <h2>Your rights</h2>
-<p>Under India's Digital Personal Data Protection Act 2023 and laws such as the GDPR, you can ask to see, correct or delete your data and withdraw consent. Our grievance officer is <span class="blank">[name, email]</span>. We answer within <span class="blank">[30]</span> days.</p>
-<h2>How long we keep data</h2><p>Account data for as long as the account is open and <span class="blank">[30]</span> days after. Invoices for 8 years, as Indian tax law requires. The address of anyone who unsubscribed, bounced or complained is kept so they are never emailed again.</p>
+<p>Under India's Digital Personal Data Protection Act 2023 and laws such as the GDPR, you can ask to see, correct or delete your data and withdraw consent. Our grievance officer is {{privacyOfficer}}, {{privacyEmail}}. We answer within 30 days.</p>
+<h2>How long we keep data</h2><p>Account data for as long as the account is open and {{retentionDays}} days after. Invoices for 8 years, as Indian tax law requires. The address of anyone who unsubscribed, bounced or complained is kept so they are never emailed again.</p>
 </div></main>
 {{footer}}
 </body>

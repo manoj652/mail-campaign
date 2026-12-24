@@ -8,13 +8,13 @@
 <body>
 {{header}}
 <main class="band"><div class="doc">
-<p class="draft">Draft. Replace the bracketed parts with your company details before you submit the site to Razorpay.</p>
+{{draft}}
 <h1>About us</h1>
 <p>{{appName}} is an email campaign service for small businesses in India and abroad. Shops, D2C brands, clinics, coaches, schools and newsletters use it to email customers who signed up to hear from them.</p>
 <h2>What we offer</h2>
-<ul><li>Contact lists with a record of where each person agreed to hear from you</li><li>An email editor, with optional AI writing in English, Hindi, Hinglish and other Indian languages</li><li>Sending through Amazon Web Services, with tracking of opens, clicks and unsubscribes</li><li>Prepaid plans priced per email sent, paid by UPI, card or netbanking, with GST invoices</li></ul>
+<ul><li>Contact lists with a record of where each person agreed to hear from you</li><li>An email editor, with optional AI writing in English, Hindi, Hinglish and other Indian languages</li><li>Sending through Amazon Web Services, with tracking of opens, clicks and unsubscribes</li><li>Prepaid plans priced per email sent, paid by {{payWays}}, with {{anInvoice}} for each payment</li></ul>
 <h2>Who runs it</h2>
-<p><span class="blank">[Legal business name]</span>, <span class="blank">[type of business, for example sole proprietorship]</span>, based in <span class="blank">[city]</span>, India. <span class="blank">[Founder name]</span> started it to give small businesses affordable email without per-contact pricing.</p>
+<p>{{company}}, {{businessType}}, based in {{city}}, India. {{founder}} started it to give small businesses affordable email without per-contact pricing.</p>
 <p>Questions? See <a href="/contact">Contact us</a>.</p>
 </div></main>
 {{footer}}

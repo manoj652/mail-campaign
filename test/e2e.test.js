@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { handleSes } from '../src/webhooks.js';
 import { setup, readyAccount } from './helpers.js';
-import { config as base } from '../src/config.js';
+import { loadConfig } from '../src/config.js';
 
 test('full flow: import with consent, send, track, unsubscribe', async () => {
   const t = await setup();
@@ -60,6 +60,7 @@ test('checks before sending: postal address, quota, misleading subject, own-addr
   const t = await setup({ defaultMonthlyQuota: 3 });
   try {
     await t.call('POST', '/api/signup', { email: 'owner@shop.in', password: 'longpassword1' });
+    t.verify('owner@shop.in');
     await t.call('POST', '/api/contacts/import', { csv: 'email\na@example.in\nb@example.in\nc@example.in\nd@example.in\n', consent_source: 'Store sign-up sheet', attested: true });
     const c = await t.call('POST', '/api/campaigns', { name: 'x', subject: 'Re: your order', body_md: 'hello' });
     let r = await t.call('POST', `/api/campaigns/${c.data.id}/send`);
@@ -83,7 +84,7 @@ test('checks before sending: postal address, quota, misleading subject, own-addr
 });
 
 test('new contacts go out in waves, and high bounces pause then block', async () => {
-  const t = await setup({ firstStage: 5, secondStagePct: 50, batchSize: 100, limits: { ...base.limits, pauseBounceMin: 2, blockBounceMin: 4 } });
+  const t = await setup({ firstStage: 5, secondStagePct: 50, batchSize: 100, limits: { ...loadConfig({}).limits, pauseBounceMin: 2, blockBounceMin: 4 } });
   try {
     await readyAccount(t);
     const csv = 'email\n' + Array.from({ length: 25 }, (_, i) => `p${i}@example.in`).join('\n');
@@ -152,8 +153,13 @@ test('SES feedback via SNS: complaints suppress, soft bounces are ignored, bad s
     await t.call('POST', `/api/campaigns/${c.data.id}/send`);
     await t.drain();
     const pid = t.app.db.prepare('SELECT provider_id FROM messages').get().provider_id;
-    const note = (ev) => JSON.stringify({ Type: 'Notification', Message: JSON.stringify(ev) });
-    const ok = { verify: async () => true };
+    const TopicArn = 'arn:aws:sns:ap-south-1:111122223333:ses-events';
+    const note = (ev) => JSON.stringify({ Type: 'Notification', TopicArn, Message: JSON.stringify(ev) });
+    const ok = { verify: async () => true, topics: [TopicArn] };
+    // Amazon signs every customer's topics with the same key, so a good signature is not enough.
+    const forged = note({ eventType: 'Complaint', mail: { messageId: pid }, complaint: { complainedRecipients: [{ emailAddress: 'z@example.in' }] } });
+    assert.equal((await handleSes(t.app.db, forged, { ...ok, topics: ['arn:aws:sns:ap-south-1:111122223333:other'] })).status, 403);
+    assert.equal((await handleSes(t.app.db, forged, { verify: ok.verify })).status, 403, 'no topic set up means no reports accepted');
     let r = await handleSes(t.app.db, note({ eventType: 'Bounce', mail: { messageId: pid }, bounce: { bounceType: 'Transient', bouncedRecipients: [{ emailAddress: 'z@example.in' }] } }), ok);
     assert.equal(r.body.ignored, 'soft bounce');
     r = await handleSes(t.app.db, note({ eventType: 'Complaint', mail: { messageId: pid }, complaint: { complainedRecipients: [{ emailAddress: 'z@example.in' }] } }), ok);

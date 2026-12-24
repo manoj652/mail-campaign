@@ -2,6 +2,8 @@
 // footer, and rewrites links for click tracking.
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Text from outside (a contact's or a business's name) without the characters that would turn into Markdown.
+export const plain = (s) => String(s ?? '').replace(/[[\]()<>*#\\\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
 const safeUrl = (u) => /^(https?:|mailto:)/i.test(u) ? u : '#';
 
 function inline(s) {
@@ -41,9 +43,8 @@ export function extractUrls(html) {
   return [...new Set([...html.matchAll(/href="(https?:[^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&')))];
 }
 
-// Wraps the body in a simple layout with the preheader and the footer every email must carry.
-export function renderEmail({ bodyHtml, preheader, workspace, unsubscribeUrl, openPixelUrl }) {
-  const foot = `You are receiving this because you signed up for ${esc(workspace.from_name || workspace.name)}.<br>${esc(workspace.postal_address)}<br><a href="${esc(unsubscribeUrl)}" style="color:#6b7280">Unsubscribe</a>`;
+// A simple layout that works in every mail app. `foot` is HTML.
+function layout({ bodyHtml, preheader, foot, openPixelUrl }) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
 <body style="margin:0;background:#f5f5f4;font-family:-apple-system,Segoe UI,Roboto,Noto Sans,Arial,sans-serif;color:#1c1917">
 <div style="display:none;max-height:0;overflow:hidden">${esc(preheader)}</div>
@@ -55,6 +56,14 @@ ${bodyHtml}
 </td></tr></table>${openPixelUrl ? `<img src="${esc(openPixelUrl)}" width="1" height="1" alt="" style="display:block">` : ''}
 </body></html>`;
 }
+
+// A campaign: carries the footer every marketing email must have.
+export const renderEmail = ({ bodyHtml, preheader, workspace, unsubscribeUrl, openPixelUrl }) => layout({ bodyHtml, preheader, openPixelUrl,
+  foot: `You are receiving this because you signed up for ${esc(workspace.from_name || workspace.name)}.<br>${esc(workspace.postal_address)}<br><a href="${esc(unsubscribeUrl)}" style="color:#6b7280">Unsubscribe</a>` });
+
+// A message about someone's account with us. Not marketing, so there is nothing to unsubscribe from.
+export const renderNotice = ({ bodyHtml, preheader, appName, address }) => layout({ bodyHtml, preheader,
+  foot: `You are receiving this because this address is used for a ${esc(appName)} account.${address ? `<br>${esc(address)}` : ''}` });
 
 export function renderText({ bodyText, workspace, unsubscribeUrl }) {
   return `${bodyText}\n\n--\nYou are receiving this because you signed up for ${workspace.from_name || workspace.name}.\n${workspace.postal_address}\nUnsubscribe: ${unsubscribeUrl}\n`;
