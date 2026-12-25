@@ -10,26 +10,29 @@
   <div class="card narrow">
     <h1><a class="logo" href="/">{{logo}}{{appName}}</a></h1>
     <p class="muted">Email campaigns priced per email sent. Only for people who asked to hear from you.</p>
+    <h2 id="authTitle">Sign in</h2>
+    <p id="authNote" class="ok" role="status"></p>
     <form id="authForm">
-      <label id="wsRow" hidden>Business name<input name="workspace" placeholder="Asha's Bakery"></label>
-      <label>Email<input name="email" type="email" required autocomplete="email"></label>
-      <label>Password<input name="password" type="password" required minlength="10" autocomplete="current-password"></label>
+      <label data-field="workspace" hidden>Business name<input name="workspace" placeholder="Asha's Bakery" autocomplete="organization" maxlength="80"></label>
+      <label data-field="email">Email<input name="email" type="email" required autocomplete="email"></label>
+      <label data-field="password"><span id="passLabel">Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+      <p class="muted" id="authTerms" hidden>By creating an account you agree to the <a href="/terms" target="_blank">terms</a>, the <a href="/privacy" target="_blank">privacy policy</a> and the <a href="/acceptable-use" target="_blank">acceptable use policy</a>.</p>
       <button id="authBtn" class="accent">Sign in</button>
-      <p class="err" id="authErr"></p>
+      <p class="err" id="authErr" role="alert"></p>
     </form>
-    <p class="muted"><a href="#" id="authToggle">New here? Create an account</a></p>
+    <p class="muted links" id="authLinks"></p>
   </div>
 </div>
 
 <div id="app" hidden>
   <header>
     <a href="/" class="logo">{{logo}}{{appName}}</a>
-    <nav>
+    <nav aria-label="App">
       <a href="#home">Overview</a><a href="#contacts">Contacts</a><a href="#campaigns">Campaigns</a><a href="#billing">Billing</a><a href="#settings">Settings</a><a href="#admin" id="adminLink" hidden>Review senders</a>
     </nav>
     <span id="who"></span><button class="ghost" id="logout">Sign out</button>
   </header>
-  <div id="banner" class="banner" hidden></div>
+  <div id="banner" class="banner" role="status" hidden></div>
   <main>
     <section id="home"></section>
     <section id="contacts"></section>

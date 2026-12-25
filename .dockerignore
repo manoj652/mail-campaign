@@ -1,0 +1,7 @@
+# Only these go into the image, so .env and data/ never do.
+*
+!package.json
+!package-lock.json
+!src
+!public
+!scripts

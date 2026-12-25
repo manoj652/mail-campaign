@@ -1,6 +1,8 @@
 // AI campaign writing with Claude. Without credentials it falls back to a plain template,
 // so the app works end to end with no paid calls.
 import { lintCampaign } from './content.js';
+import { fail } from './errors.js';
+import { log } from './log.js';
 
 const SCHEMA = {
   type: 'object',
@@ -34,11 +36,11 @@ export function templateDraft({ brief, businessName = 'our team', language = 'En
 }
 
 export async function draftCampaign({ brief, tone = 'friendly', language = 'English', audience = '', businessName = '', links = [] }, { config, client } = {}) {
-  if (!String(brief || '').trim()) throw Object.assign(new Error('Describe what the email is about.'), { status: 400 });
+  if (!String(brief || '').trim()) throw fail(400, 'Describe what the email is about.');
   if (!client && !config?.aiEnabled) return templateDraft({ brief, businessName, language, links });
   if (!client) {
     const { default: Anthropic } = await import('@anthropic-ai/sdk');
-    client = new Anthropic();
+    client = new Anthropic({ timeout: 45_000, maxRetries: 1 }); // someone is waiting at the screen
   }
   const user = [
     `Business: ${businessName || 'not given'}`,
@@ -49,19 +51,26 @@ export async function draftCampaign({ brief, tone = 'friendly', language = 'Engl
     '',
     `Brief:\n${brief}`,
   ].join('\n');
-  const msg = await client.beta.messages.create({
-    model: config?.aiModel || 'claude-sonnet-5-5',
-    max_tokens: 4000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    system: SYSTEM,
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
-    messages: [{ role: 'user', content: user }],
-  });
-  if (msg.stop_reason === 'refusal') throw Object.assign(new Error('The AI declined to write this email. Try a different brief.'), { status: 422 });
-  if (msg.stop_reason === 'max_tokens') throw Object.assign(new Error('The draft was too long. Try a shorter brief.'), { status: 422 });
+  let msg;
+  try {
+    msg = await client.beta.messages.create({
+      model: config?.aiModel || 'claude-sonnet-5-5',
+      max_tokens: 8000, // covers the model's thinking as well as the draft
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system: SYSTEM,
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
+      messages: [{ role: 'user', content: user }],
+    });
+  } catch (e) {
+    log.error('AI draft failed', { err: e, status: e.status });
+    throw fail(e.status === 429 || e.status === 529 ? 503 : 502, 'The AI can\'t write a draft right now. Try again in a minute, or write the email yourself.');
+  }
+  if (msg.stop_reason === 'refusal') throw fail(422, 'The AI declined to write this email. Try a different brief.');
+  if (msg.stop_reason === 'max_tokens') throw fail(422, 'The draft was too long. Try a shorter brief.');
+  if (msg.stop_reason === 'schema_enforcement_failed') throw fail(502, 'The AI reply could not be read. Try again.');
   const text = msg.content.filter((c) => c.type === 'text').map((c) => c.text).join('');
   let out;
-  try { out = JSON.parse(text); } catch { throw Object.assign(new Error('The AI reply could not be read.'), { status: 502 }); }
+  try { out = JSON.parse(text); } catch { throw fail(502, 'The AI reply could not be read. Try again.'); }
   return { ...out, language, source: msg.model || config?.aiModel, usage: msg.usage, lint: lintCampaign({ subject: out.subject, body_md: out.body_md }) };
 }

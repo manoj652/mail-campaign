@@ -2,20 +2,20 @@
 // This is the main defence against spammers, who would otherwise get the shared sending reputation blocked.
 import { tx } from './db.js';
 import { allowance } from './plans.js';
+import { fail } from './errors.js';
 
 const FREE_MAIL = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.in', 'hotmail.com', 'outlook.com', 'live.com', 'rediffmail.com', 'icloud.com', 'aol.com', 'proton.me', 'protonmail.com', 'zoho.com']);
 const BAD_SOURCE = /\b(bought|buy|purchas|rent|scrap|harvest|extract|data ?base vendor|list vendor|leads? (list|database)|cold)\w*/i;
-const err = (status, message) => Object.assign(new Error(message), { status });
 
 export function submitApplication(db, ws, b) {
   const website = String(b.website || '').trim(), desc = String(b.business_desc || '').trim(), source = String(b.list_source || '').trim();
   const volume = Math.round(Number(b.expected_volume));
-  if (!ws.from_email || !String(ws.postal_address || '').trim()) throw err(400, 'Set your From address and postal address in Settings first.');
-  if (!/^https?:\/\/[^\s.]+\.[^\s]+$/.test(website)) throw err(400, 'Enter your website, starting with https://');
-  if (desc.length < 30) throw err(400, 'Describe your business and what you will email people about (at least a couple of sentences).');
-  if (source.length < 20) throw err(400, 'Say how people joined your list.');
-  if (!Number.isFinite(volume) || volume < 1) throw err(400, 'Estimate how many emails you will send a month.');
-  if (['approved'].includes(ws.review_status)) throw err(409, 'Your account is already approved.');
+  if (!ws.from_email || !String(ws.postal_address || '').trim()) throw fail(400, 'Set your From address and postal address in Settings first.');
+  if (!/^https?:\/\/[^\s.]+\.[^\s]+$/.test(website)) throw fail(400, 'Enter your website, starting with https://');
+  if (desc.length < 30) throw fail(400, 'Describe your business and what you will email people about (at least a couple of sentences).');
+  if (source.length < 20) throw fail(400, 'Say how people joined your list.');
+  if (!Number.isFinite(volume) || volume < 1) throw fail(400, 'Estimate how many emails you will send a month.');
+  if (ws.review_status === 'approved') throw fail(409, 'Your account is already approved.');
   db.prepare("UPDATE workspaces SET website=?, business_desc=?, list_source=?, expected_volume=?, applied_at=datetime('now'), review_status='pending' WHERE id=?")
     .run(website.slice(0, 200), desc.slice(0, 2000), source.slice(0, 1000), volume, ws.id);
   return db.prepare('SELECT * FROM workspaces WHERE id=?').get(ws.id);
@@ -52,15 +52,16 @@ export function listForAdmin(db, status) {
 
 export function detailForAdmin(db, id) {
   const w = db.prepare('SELECT * FROM workspaces WHERE id=?').get(id);
-  if (!w) throw err(404, 'Workspace not found.');
+  if (!w) throw fail(404, 'Workspace not found.');
   return {
     workspace: w,
     owner: db.prepare('SELECT email, created_at FROM users WHERE workspace_id=? ORDER BY id LIMIT 1').get(id),
     risk: riskFlags(db, w),
     allowance: allowance(db, w),
     campaigns: db.prepare('SELECT id, name, subject, status, status_reason, started_at FROM campaigns WHERE workspace_id=? ORDER BY id DESC LIMIT 10').all(id),
-    sample: db.prepare("SELECT email, consent_source, consent_at FROM contacts WHERE workspace_id=? ORDER BY RANDOM() LIMIT 10").all(id),
-    payments: db.prepare("SELECT id, plan, currency, total, status, invoice_no, paid_at FROM payments WHERE workspace_id=? ORDER BY id DESC LIMIT 10").all(id),
+    sample: db.prepare("SELECT email, consent_source, consent_at FROM contacts WHERE workspace_id=? AND status!='erased' ORDER BY RANDOM() LIMIT 10").all(id),
+    payments: db.prepare("SELECT id, provider, plan, currency, total, charged_total, charged_currency, status, fail_code, refund_state, dispute_state, invoice_no, provider_payment_id, created_at, paid_at, period_end FROM payments WHERE workspace_id=? ORDER BY id DESC LIMIT 20").all(id),
+    disputes: db.prepare('SELECT d.id, d.payment_id, d.state, d.reason, d.respond_by, d.updated_at FROM disputes d JOIN payments p ON p.id=d.payment_id WHERE p.workspace_id=? ORDER BY d.updated_at DESC LIMIT 10').all(id),
     actions: db.prepare('SELECT admin_email, action, note, created_at FROM admin_actions WHERE workspace_id=? ORDER BY id DESC LIMIT 30').all(id),
   };
 }
@@ -68,24 +69,24 @@ export function detailForAdmin(db, id) {
 // Approve, reject, block, unblock or change quota. Every action is logged with who did it.
 export function adminAction(db, adminEmail, id, { action, note = '', monthly_quota }) {
   const w = db.prepare('SELECT * FROM workspaces WHERE id=?').get(id);
-  if (!w) throw err(404, 'Workspace not found.');
+  if (!w) throw fail(404, 'Workspace not found.');
   const n = String(note).trim().slice(0, 1000);
   tx(db, () => {
     if (action === 'approve') db.prepare("UPDATE workspaces SET review_status='approved', review_note=?, reviewed_at=datetime('now'), reviewed_by=? WHERE id=?").run(n || null, adminEmail, id);
     else if (action === 'reject') {
-      if (!n) throw err(400, 'Give a reason; the sender sees it.');
+      if (!n) throw fail(400, 'Give a reason; the sender sees it.');
       db.prepare("UPDATE workspaces SET review_status='rejected', review_note=?, reviewed_at=datetime('now'), reviewed_by=? WHERE id=?").run(n, adminEmail, id);
     } else if (action === 'block') {
-      if (!n) throw err(400, 'Give a reason; the sender sees it.');
+      if (!n) throw fail(400, 'Give a reason; the sender sees it.');
       db.prepare("UPDATE workspaces SET status='blocked', blocked_reason=? WHERE id=?").run(n, id);
       db.prepare("UPDATE campaigns SET status='stopped', status_reason=? WHERE workspace_id=? AND status IN ('sending','paused')").run(`Stopped by review: ${n}`, id);
       db.prepare("UPDATE messages SET status='skipped' WHERE status='queued' AND campaign_id IN (SELECT id FROM campaigns WHERE workspace_id=?)").run(id);
     } else if (action === 'unblock') db.prepare("UPDATE workspaces SET status='active', blocked_reason=NULL WHERE id=?").run(id);
     else if (action === 'quota') {
       const q = Math.round(Number(monthly_quota));
-      if (!Number.isFinite(q) || q < 0) throw err(400, 'Enter a number of emails.');
+      if (!Number.isFinite(q) || q < 0 || q > 1e9) throw fail(400, 'Enter a number of emails.');
       db.prepare('UPDATE workspaces SET monthly_quota=? WHERE id=?').run(q, id);
-    } else throw err(400, 'Unknown action.');
+    } else throw fail(400, 'Unknown action.');
     db.prepare('INSERT INTO admin_actions (workspace_id, admin_email, action, note) VALUES (?,?,?,?)').run(id, adminEmail, action, action === 'quota' ? `${monthly_quota}` : n || null);
   });
   return db.prepare('SELECT * FROM workspaces WHERE id=?').get(id);

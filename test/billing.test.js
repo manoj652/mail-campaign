@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { setup, readyAccount } from './helpers.js';
-import { gstLines } from '../src/billing.js';
+import { gstLines } from '../src/invoice.js';
 import { PLANS, priceOf } from '../src/plans.js';
 
 const application = { website: 'https://ashasbakery.in', business_desc: 'Home bakery in Bengaluru. We email customers about seasonal boxes and new flavours.', list_source: 'Customers tick a box at checkout on our website.', expected_volume: 3000 };
@@ -11,6 +11,8 @@ const application = { website: 'https://ashasbakery.in', business_desc: 'Home ba
 async function adminClient(t) {
   const admin = t.client();
   assert.equal((await admin('POST', '/api/signup', { email: 'ops@ourapp.in', password: 'longpassword1' })).status, 200);
+  assert.equal((await admin('GET', '/api/me')).data.isAdmin, false, 'the address alone gives no rights until it is confirmed');
+  t.verify('ops@ourapp.in');
   return admin;
 }
 
@@ -71,6 +73,7 @@ test('risk flags point the reviewer at bought lists and free mailboxes', async (
   const t = await setup({ adminEmails: ['ops@ourapp.in'] });
   try {
     await t.call('POST', '/api/signup', { email: 'x@gmail.com', password: 'longpassword1', workspace: 'Leads Co' });
+    t.verify('x@gmail.com');
     await t.call('PUT', '/api/workspace', { from_email: 'x@gmail.com', postal_address: 'Delhi' });
     await t.call('PUT', '/api/workspace/application', { ...application, website: 'https://leadsco.in', list_source: 'We bought a leads database of CEOs' });
     const admin = await adminClient(t);
@@ -197,7 +200,7 @@ test('Dodo card checkout for buyers outside India, with Standard Webhooks signat
       const sig = createHmac('sha256', Buffer.from(key)).update(`${id}.${ts}.${body}`).digest('base64');
       return t.call('POST', '/webhooks/dodo', body, { 'content-type': 'application/json', 'webhook-id': id, 'webhook-timestamp': String(ts), 'webhook-signature': `v1,${sig}` });
     };
-    const ev = { type: 'payment.succeeded', data: { payment_id: 'pay_d1', currency: 'USD', metadata: { payment_ref: ref } } };
+    const ev = { type: 'payment.succeeded', timestamp: new Date().toISOString(), data: { payload_type: 'Payment', payment_id: 'pay_d1', status: 'succeeded', total_amount: 3500, currency: 'USD', checkout_session_id: 'cks_1', product_cart: [{ product_id: 'pdt_growth', quantity: 1 }], metadata: { payment_ref: ref } } };
     assert.equal((await send(ev, { key: 'wrong' })).status, 403);
     assert.equal((await send(ev, { ts: Math.floor(Date.now() / 1000) - 3600 })).status, 403, 'old replays refused');
     assert.equal((await send(ev)).data.paid, true);

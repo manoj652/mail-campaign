@@ -6,7 +6,8 @@ import { sign, verify, hashPassword, checkPassword } from '../src/security.js';
 import { buildMime } from '../src/mime.js';
 import { markdownToHtml, lintCampaign } from '../src/content.js';
 import { draftCampaign, templateDraft } from '../src/ai.js';
-import { checkDomain } from '../src/domain.js';
+import { checkDomain, ownershipRecord } from '../src/domain.js';
+import { log } from '../src/log.js';
 
 test('SigV4 matches the AWS documentation example', () => {
   const h = signRequest({
@@ -38,10 +39,10 @@ test('signed tokens reject tampering', () => {
   assert.equal(verify('s3cret', 'u', t.replace(/^./, 'x')), null);
 });
 
-test('passwords hash and verify', () => {
-  const h = hashPassword('correct horse battery');
-  assert.equal(checkPassword('correct horse battery', h), true);
-  assert.equal(checkPassword('wrong', h), false);
+test('passwords hash and verify', async () => {
+  const h = await hashPassword('correct horse battery');
+  assert.equal(await checkPassword('correct horse battery', h), true);
+  assert.equal(await checkPassword('wrong', h), false);
 });
 
 test('MIME has one-click unsubscribe headers and encodes non-ASCII subjects', () => {
@@ -95,13 +96,38 @@ test('AI request shape: model, fallbacks, structured output; refusals handled', 
   await assert.rejects(draftCampaign({ brief: 'x' }, { config: {}, client: refuse }), /declined/);
 });
 
-test('domain check reads SPF, DKIM and DMARC', async () => {
+test('domain check reads SPF, DKIM and DMARC, and proves the domain is the sender\'s', async () => {
+  const owner = ownershipRecord('s3cret', 7, 'shop.in');
+  const missing = () => Promise.reject(Object.assign(new Error('no such record'), { code: 'ENODATA' }));
   const resolver = {
-    resolveTxt: async (n) => ({ 'shop.in': [['v=spf1 include:amazonses.com ~all']], '_dmarc.shop.in': [['v=DMARC1; p=none']] }[n] || Promise.reject(new Error('ENODATA'))),
-    resolveCname: async (n) => (n === 'k1._domainkey.shop.in' ? ['k1.dkim.amazonses.com'] : Promise.reject(new Error('ENODATA'))),
+    resolveTxt: async (n) => ({ 'shop.in': [['v=spf1 include:amazonses.com ~all']], '_dmarc.shop.in': [['v=DMARC1; p=none']], '_sender-verify.shop.in': [[owner.value]] }[n] || missing()),
+    resolveCname: async (n) => (n === 'k1._domainkey.shop.in' ? ['k1.dkim.amazonses.com'] : missing()),
   };
-  const ok = await checkDomain('shop.in', { dkimSelectors: ['k1'], resolver });
-  assert.equal(ok.ok, true);
-  const bad = await checkDomain('shop.in', { dkimSelectors: ['k1', 'k2'], resolver });
-  assert.equal(bad.ok, false);
+  const check = (o) => checkDomain('shop.in', { dkimSelectors: ['k1'], owner, resolver, ...o });
+  assert.equal((await check()).ok, true);
+  assert.equal((await check({ dkimSelectors: ['k1', 'k2'] })).ok, false, 'one DKIM record is missing');
+  assert.equal((await check({ dkimSelectors: [] })).ok, false);
+  // Everyone can read the public records, so they prove nothing about who is asking.
+  assert.equal((await check({ owner: ownershipRecord('s3cret', 8, 'shop.in') })).ok, false, "another sender's record");
+  assert.equal((await check({ owner: undefined })).ok, false);
+  // "The DNS server did not answer" must not look like "the record is missing".
+  await assert.rejects(check({ resolver: { ...resolver, resolveTxt: async () => { throw Object.assign(new Error('timeout'), { code: 'ETIMEOUT' }); } } }), (e) => e.status === 502);
+});
+
+test('logs leave out email addresses, which mail servers like to repeat', () => {
+  const lines = [], { error } = console, { LOG_LEVEL, LOG_FORMAT } = process.env;
+  console.error = (l) => lines.push(l);
+  try {
+    process.env.LOG_LEVEL = 'info';
+    for (process.env.LOG_FORMAT of ['json', 'text']) log.warn('An email was refused', { message: 7, error: '550 5.1.1 <asha.k+news@mail.example.co.in>: no such user\nravi@example.com' });
+    process.env.LOG_FORMAT = 'json';
+    log.warn('Not sent', { err: new Error('to=meera@example.com said "no"') });
+  } finally {
+    console.error = error;
+    for (const [k, v] of Object.entries({ LOG_LEVEL, LOG_FORMAT })) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  assert.equal(lines.length, 3);
+  assert.doesNotMatch(lines.join('\n'), /asha|ravi|meera/);
+  assert.equal(JSON.parse(lines[0]).error, '550 5.1.1 <…@mail.example.co.in>: no such user\n…@example.com');
+  assert.match(JSON.parse(lines[2]).error, /said "no"/);
 });

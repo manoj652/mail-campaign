@@ -2,14 +2,16 @@
   "name": "mail-campaign",
   "version": "0.1.0",
   "private": true,
-  "description": "Permission-based email campaigns with AI writing, priced per email sent. First version.",
+  "description": "Permission-based email campaigns with AI writing, priced per email sent.",
   "type": "module",
   "license": "UNLICENSED",
   "engines": { "node": ">=22.13" },
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning src/server.js",
-    "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning --watch src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "dodo": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/dodo.js",
+    "backup": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/backup.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

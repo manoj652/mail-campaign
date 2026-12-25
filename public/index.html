@@ -4,7 +4,7 @@
 {{head}}
 <link rel="stylesheet" href="site.css">
 <title>{{appName}}: email campaigns priced per email, in rupees or dollars</title>
-<meta name="description" content="Send newsletters and offers to your subscribers. Pay per email sent, not per contact. AI writing in Indian languages, UPI payments and GST invoices.">
+<meta name="description" content="Send newsletters and offers to your subscribers. Pay per email sent, not per contact. AI writing in Indian languages. Pay by {{payWays}}, with no auto-renewal.">
 </head>
 <body>
 {{header}}
@@ -12,9 +12,9 @@
   <section class="hero band"><div class="in">
     <div>
       <h1>Email your customers for a fraction of the usual price</h1>
-      <p class="lead">Newsletters and offers for shops, brands, clinics, coaches and schools. You pay for emails sent, not for contacts kept, in rupees with a GST invoice or in dollars.</p>
+      <p class="lead">Newsletters and offers for shops, brands, clinics, coaches and schools. You pay for emails sent, not for contacts kept, in rupees or in dollars, with {{anInvoice}} for each payment.</p>
       <div class="cta"><a class="btn" href="/app?signup">Start with 1,000 free emails</a><a class="btn ghost" href="#pricing">See pricing</a></div>
-      <ul class="ticks"><li>UPI, card or netbanking</li><li>AI writing in Indian languages</li><li>No auto-renewal</li></ul>
+      <ul class="ticks"><li>Pay by {{payWays}}</li><li>AI writing in Indian languages</li><li>No auto-renewal</li></ul>
     </div>
     <figure class="mock">
       <div class="bar"><i></i><i></i><i></i><span>Campaigns · Diwali boxes</span></div>
@@ -43,7 +43,7 @@
   </div></section>
 
   <div class="strip band"><div class="in">
-    <div><b>{{starterRate}}</b><span>per 1,000 emails on Starter, before GST</span></div>
+    <div><b>{{starterRate}}</b><span>per 1,000 emails on Starter, before {{taxName}}</span></div>
     <div><b>1,000</b><span>free emails to try it, once approved</span></div>
     <div><b>30 days</b><span>per plan, prepaid, never renewed by itself</span></div>
     <div><b>1 click</b><span>unsubscribe, as Gmail and Yahoo require</span></div>
@@ -53,12 +53,12 @@
     <h2>Everything a small business needs to email well</h2>
     <p class="muted">Built for lists people signed up to, with the checks that keep your emails out of spam folders.</p>
     <div class="grid3">
-      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><text x="18" y="24" text-anchor="middle" font-size="17" font-weight="600" fill="#e6f5c8">₹</text></svg><h3>Per-email pricing</h3><p>A list of 10,000 people emailed twice a month is 20,000 emails: {{starterPrice}} plus GST. A big list you email rarely costs little.</p></div>
+      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><text x="18" y="24" text-anchor="middle" font-size="17" font-weight="600" fill="#e6f5c8">₹</text></svg><h3>Per-email pricing</h3><p>A list of 10,000 people emailed twice a month is 20,000 emails: {{starterPrice}} plus {{taxName}}. A big list you email rarely costs little.</p></div>
       <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><path d="M10 25l3-8 9-9 4 4-9 9z" fill="#e6f5c8"/><circle cx="26" cy="26" r="3" fill="#ff6f59"/></svg><h3>AI writing in your language</h3><p>Describe the offer and get a draft in English, Hindi, Hinglish or other Indian languages, with two subject lines to choose from. You edit and approve every word.</p></div>
       <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><path d="M11 18l5 5 9-10" stroke="#e6f5c8" stroke-width="3" fill="none"/></svg><h3>Consent on record</h3><p>Every contact keeps where and when they agreed. Typos, throwaway addresses and past unsubscribes are removed on import.</p></div>
       <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><rect x="9" y="20" width="4" height="7" fill="#e6f5c8"/><rect x="16" y="15" width="4" height="12" fill="#e6f5c8"/><rect x="23" y="10" width="4" height="17" fill="#ff6f59"/></svg><h3>Sends in safe waves</h3><p>New lists go out in waves: the first 1,000, then 30%, then the rest. Sending pauses by itself if bounces or spam complaints rise.</p></div>
       <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><circle cx="18" cy="18" r="8" stroke="#e6f5c8" stroke-width="3" fill="none"/><circle cx="18" cy="18" r="3" fill="#ff6f59"/></svg><h3>Opens, clicks and unsubscribes</h3><p>See who opened and clicked each campaign. One-click unsubscribe and your postal address are added to every email.</p></div>
-      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><rect x="8" y="11" width="20" height="14" rx="3" fill="#e6f5c8"/><rect x="8" y="15" width="20" height="3" fill="#00463c"/></svg><h3>UPI and GST invoices</h3><p>Pay by UPI, card or netbanking and get a GST tax invoice with your GSTIN. Customers abroad pay by card in dollars.</p></div>
+      <div class="feat"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#00463c"/><rect x="8" y="11" width="20" height="14" rx="3" fill="#e6f5c8"/><rect x="8" y="15" width="20" height="3" fill="#00463c"/></svg>{{payCard}}</div>
     </div>
   </div></section>
 
@@ -88,7 +88,7 @@
 
   <section class="band" id="faq"><div class="in faq">
     <h2>Questions</h2>
-    <details><summary>Do I need my own domain?</summary><p>Yes. Gmail and Yahoo reject bulk mail sent from free addresses like @gmail.com. We show you the three DNS records to add, and check them for you.</p></details>
+    <details><summary>Do I need my own domain?</summary><p>Yes. Gmail and Yahoo reject bulk mail sent from free addresses like @gmail.com. We show you the DNS records to add, and check them for you.</p></details>
     <details><summary>Why do you review new accounts?</summary><p>All senders share the same sending reputation. A short check before your first send keeps spammers out, so your emails keep reaching inboxes. Most reviews take less than a working day.</p></details>
     <details><summary>Can I bring my existing list?</summary><p>Yes, as a CSV file, if the people on it agreed to hear from you. You tell us where they signed up, and we remove typos, throwaway addresses and anyone who unsubscribed before.</p></details>
     <details><summary>What happens if I run out of emails?</summary><p>Sending stops until you buy a bigger plan or the next 30 days. We never charge you automatically.</p></details>

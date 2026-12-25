@@ -13,7 +13,7 @@ Everything here is done by the account owner on razorpay.com. The app only needs
 - `npm start`, sign in, Billing, buy a plan. Razorpay's test checkout shows test UPI and card details. The plan starts after the checkout signature is verified.
 
 ## 3. Website review (for live mode)
-Razorpay checks these URLs on the live domain. All exist in this app; fill the [bracketed] parts first.
+Razorpay checks these URLs on the live domain. All exist in this app. Parts in red [brackets] come from the "Your business" settings in `.env` (see `.env.example`); the draft notes go away with `POLICIES_FINAL=true`.
 | Razorpay asks for | URL |
 |---|---|
 | Website | `/` |
@@ -26,8 +26,9 @@ Razorpay checks these URLs on the live domain. All exist in this app; fill the [
 | Sample invoice | `docs/razorpay-sample-invoice.pdf` (replace the seller placeholders, or make a fresh one after setting `SELLER_*`) |
 
 ## 4. Webhook (needs the public site)
-- Account & Settings, Webhooks, add `https://<your domain>/webhooks/razorpay`, events `payment.captured` and `order.paid`, set a secret.
+- Account & Settings, Webhooks, add `https://<your domain>/webhooks/razorpay`, events `payment.captured`, `order.paid`, `refund.processed` and all `payment.dispute.` events, set a secret.
 - Put the secret in `RAZORPAY_WEBHOOK_SECRET`. Make one test payment and check the payment shows as paid in Billing even if you close the checkout window early.
+- Refund it in full in the Razorpay dashboard: the plan ends by itself.
 
 ## 5. Live keys
-After activation, generate live keys in Live mode and replace the test keys. Set `NODE_ENV=production` so the stand-in checkout is off.
+After activation, generate live keys in Live mode and replace the test keys. Set `NODE_ENV=production` so the practice checkout is off. With both Razorpay and Dodo set up, Indian customers pay through Razorpay and everyone else through Dodo (`docs/dodo-setup.md`).
